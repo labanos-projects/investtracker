@@ -13,52 +13,15 @@
 //   POST {action:'reset', token, password} → {id,name,email,is_admin,token}  new password, logged in
 //        (all other sessions end).
 // Links point to https://tracker.labanos.dk/#/<route>?t=TOKEN; the page acts only on a button tap.
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
-header('Content-Type: application/json; charset=utf-8');
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
-
-define('DB_HOST', '%%DB_HOST%%');
-define('DB_NAME', '%%DB_NAME%%');
-define('DB_USER', '%%DB_USER%%');
-define('DB_PASS', '%%DB_PASS%%');
-try {
-    $pdo = new PDO(
-        (DB_HOST !== '' && DB_HOST[0] === '/' ? 'mysql:unix_socket=' : 'mysql:host=') . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
-        DB_USER, DB_PASS,
-        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
-    );
-} catch (PDOException $e) {
-    http_response_code(500); echo json_encode(['error' => 'Database connection failed']); exit;
-}
-require_once __DIR__ . '/db_migrate.php';
-run_migrations($pdo);
-require_once __DIR__ . '/auth_check.php';
+require_once __DIR__ . '/lib.php';
 require_once __DIR__ . '/mail_lib.php';
-
-function fail($code, $msg) { http_response_code($code); echo json_encode(['error' => $msg]); exit; }
-function out($data, $code = 200) { http_response_code($code); echo json_encode($data); exit; }
-function body() {
-    static $b = null;
-    if ($b === null) $b = json_decode(file_get_contents('php://input'), true) ?: [];
-    return $b;
-}
-function method() {
-    $m = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-    if ($m === 'POST' && isset($_GET['_method'])) {
-        $o = strtoupper($_GET['_method']);
-        if (in_array($o, ['PUT', 'DELETE'], true)) $m = $o;
-    }
-    return $m;
-}
 
 const MIN_PASSWORD = 8;
 const CONFIRM_HOURS = 24;
 const APPROVE_HOURS = 24 * 14;
 const RESET_HOURS = 1;
 // users.password_hash for accounts made by sign-up: not a valid hash, so the real password
-// lives only in tracker_members.password_hash (same model as InvestTracker, ready for shared logins).
+// lives only in tracker_members.password_hash (same model as Cellar, ready for shared logins).
 const NO_LOGIN_HASH = '!tracker-only';
 
 $b = body();

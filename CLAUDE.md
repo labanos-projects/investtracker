@@ -124,6 +124,10 @@ Three independently deployed components:
 │   ├── auth.php            # Login / logout / verify session / first-user setup
 │   ├── account.php         # Request access, approve, forgot/reset password (mailed links)
 │   ├── me.php              # Change password, delete account
+│   ├── lib.php             # Bootstrap for the newer endpoints (DB, migrations, auth, fail/out)
+│   ├── mcp.php, mcp_lib.php # MCP server for AI assistants + its tools
+│   ├── oauth_*.php         # OAuth 2.1 sign-in for MCP clients (meta, register, authorize, token, revoke)
+│   ├── tokens.php          # MCP access tokens + connected apps (AI assistants sheet)
 │   ├── mail_lib.php        # Tiny SMTP client (+ mail_config.php), from Cellar
 │   ├── auth_check.php      # Shared middleware: require_auth($pdo)
 │   ├── .htaccess           # Passes Authorization header through Apache CGI

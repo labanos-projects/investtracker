@@ -1,8 +1,8 @@
 // ─── Accounts ────────────────────────────────────────────────────────────────────
 // Sign-in screen with "Request access" and "Forgot password", the pages behind the
 // mailed links (#/confirm, #/approve, #/reset ?t=TOKEN) and the account sheet
-// (change password, delete account). Same flow as Cellar; server side is
-// php/auth.php, php/account.php and php/me.php. The mailed pages act only on a
+// (change password, AI assistants, delete account). Same flow as Cellar; server side is
+// php/auth.php, php/account.php, php/me.php and php/tokens.php. The mailed pages act only on a
 // button tap, because mail scanners open links.
 
 const authLinkFromHash = () => {
@@ -226,7 +226,7 @@ function AuthLinkPage({ route, token, onLogin, onDone }) {
 
 // Opened from the name in the header.
 function AccountSheet({ user, onClose, onLogout }) {
-  const [mode,     setMode]     = useState('menu');    // menu | password | delete
+  const [mode,     setMode]     = useState('menu');    // menu | password | ai | delete
   const [current,  setCurrent]  = useState('');
   const [password, setPassword] = useState('');
   const [error,    setError]    = useState(null);
@@ -264,6 +264,8 @@ function AccountSheet({ user, onClose, onLogout }) {
     </AccCard>
   );
 
+  if (mode === 'ai') return <AiAssistants onClose={onClose} onBack={() => go('menu')} />;
+
   if (mode === 'delete') return (
     <AccCard title="Delete your account" onClose={onClose}>
       <p className="text-[13px] text-gray-600 mb-4">
@@ -283,8 +285,108 @@ function AccountSheet({ user, onClose, onLogout }) {
       {notice && <p className="text-emerald-700 text-[12px] bg-emerald-50 px-3 py-2 rounded-lg mb-4">{notice}</p>}
       <div className="space-y-2">
         <AccButton onClick={() => go('password')}>Change password</AccButton>
+        <AccButton onClick={() => go('ai')}>AI assistants</AccButton>
         <AccButton onClick={onLogout}>Sign out</AccButton>
         <div className="text-center pt-2"><AccLink onClick={() => go('delete')}>Delete my account…</AccLink></div>
+      </div>
+    </AccCard>
+  );
+}
+
+// ─── AI assistants (MCP) ─────────────────────────────────────────────────────────
+// Claude, ChatGPT and other MCP clients reach the portfolios through php/mcp.php.
+// Apps that sign in themselves (OAuth) only need the server address; others get
+// a hand-made access token, shown once. Both can be disconnected here.
+function AiAssistants({ onClose, onBack }) {
+  const [info,   setInfo]   = useState(null);
+  const [error,  setError]  = useState(null);
+  const [name,   setName]   = useState('');
+  const [fresh,  setFresh]  = useState(null);     // {name, token} just made — shown once
+  const [busy,   setBusy]   = useState(false);
+  const [copied, setCopied] = useState(null);
+
+  const load = async () => {
+    try {
+      const res = await fetch(TOKENS_API);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not load');
+      setInfo(data);
+    } catch (e) { setError(e.message || 'Could not load'); }
+  };
+  useEffect(() => { load(); }, []);
+
+  const copy = (text, what) => {
+    navigator.clipboard?.writeText(text).then(() => { setCopied(what); setTimeout(() => setCopied(null), 1500); });
+  };
+  const create = async (e) => {
+    e.preventDefault(); setBusy(true); setError(null);
+    const r = await postJSON(TOKENS_API, { name: name.trim() || 'AI assistant' });
+    setBusy(false);
+    if (!r.ok) return setError(r.data.error || 'Could not make a token.');
+    setFresh(r.data); setName(''); load();
+  };
+  const remove = async (kind, id) => {
+    setError(null);
+    try {
+      const res = await fetch(`${TOKENS_API}?_method=DELETE&${kind}=${id}`, { method: 'POST' });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not remove');
+      load();
+    } catch (e) { setError(e.message); }
+  };
+  const when = (t) => t ? new Date(t.replace(' ', 'T') + 'Z').toLocaleDateString('da-DK', { day: 'numeric', month: 'short', year: 'numeric' }) : 'never';
+
+  const url = info?.mcp_url || '';
+  return (
+    <AccCard title="AI assistants" subtitle="Let Claude, ChatGPT and other MCP apps read your portfolios and record trades, notes and watchlist entries." onClose={onClose}>
+      <div className="space-y-5 text-[13px] text-gray-700">
+        <div>
+          <p className="text-[11px] text-gray-400 uppercase tracking-wide mb-1">Server address</p>
+          <div className="flex gap-2 items-center">
+            <code className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-2 text-[11px] break-all">{url || '…'}</code>
+            <button onClick={() => copy(url, 'url')} disabled={!url} className="text-[12px] text-blue-600 hover:underline shrink-0">{copied === 'url' ? 'Copied' : 'Copy'}</button>
+          </div>
+          <p className="text-[12px] text-gray-500 mt-1">In Claude or ChatGPT, add a custom connector with this address and sign in with your InvestTracker login.</p>
+        </div>
+
+        {info?.apps?.length > 0 && (
+          <div>
+            <p className="text-[11px] text-gray-400 uppercase tracking-wide mb-1">Connected apps</p>
+            {info.apps.map(a => (
+              <div key={a.id} className="flex items-center justify-between py-1.5 border-b border-gray-100">
+                <div><p className="font-medium">{a.name}</p><p className="text-[11px] text-gray-400">{a.host} · last used {when(a.last_used_at)}</p></div>
+                <AccLink onClick={() => remove('app', a.id)}>Disconnect</AccLink>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div>
+          <p className="text-[11px] text-gray-400 uppercase tracking-wide mb-1">Access tokens</p>
+          <p className="text-[12px] text-gray-500 mb-2">For apps that can't sign in themselves, such as Claude Code: <code className="text-[11px]">Authorization: Bearer &lt;token&gt;</code>.</p>
+          {(info?.tokens || []).map(t => (
+            <div key={t.id} className="flex items-center justify-between py-1.5 border-b border-gray-100">
+              <div><p className="font-medium">{t.name} <span className="text-gray-400 font-normal">…{t.token_hint}</span></p><p className="text-[11px] text-gray-400">last used {when(t.last_used_at)}</p></div>
+              <AccLink onClick={() => remove('id', t.id)}>Revoke</AccLink>
+            </div>
+          ))}
+          {fresh && (
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-2 my-2">
+              <p className="text-[12px] text-amber-800 mb-1">Copy “{fresh.name}” now — it won't be shown again.</p>
+              <div className="flex gap-2 items-center">
+                <code className="flex-1 text-[11px] break-all">{fresh.token}</code>
+                <button onClick={() => copy(fresh.token, 'token')} className="text-[12px] text-blue-600 hover:underline shrink-0">{copied === 'token' ? 'Copied' : 'Copy'}</button>
+              </div>
+            </div>
+          )}
+          <form onSubmit={create} className="flex gap-2 mt-2">
+            <input value={name} onChange={e => setName(e.target.value)} maxLength={80} placeholder="Name, e.g. Claude on my laptop"
+              className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+            <button type="submit" disabled={busy} className="bg-gray-900 hover:bg-gray-700 text-white text-[13px] font-semibold px-3 rounded-xl disabled:opacity-50">New token</button>
+          </form>
+        </div>
+
+        <AccError error={error} />
+        <div className="text-center"><AccLink onClick={onBack}>Back</AccLink></div>
       </div>
     </AccCard>
   );
