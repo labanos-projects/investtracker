@@ -17,6 +17,7 @@ const SCREENER_API        = API_BASE + 'screener.php';
 const QUOTES_API          = API_BASE + 'quotes.php';
 const ACCOUNT_API         = API_BASE + 'account.php';
 const ME_API              = API_BASE + 'me.php';
+const TOKENS_API          = API_BASE + 'tokens.php';   // MCP access tokens + connected AI apps
 const WORKER_URL          = 'https://yf-proxy.labanos.workers.dev/';
 
 // Returns fetch headers including auth token if logged in

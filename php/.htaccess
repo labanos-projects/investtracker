@@ -1,2 +1,12 @@
-# Pass Authorization header through to PHP on Apache shared hosting
+# Pass Authorization header through to PHP (Apache CGI / mod_php)
 SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+
+# OAuth discovery at the well-known addresses MCP clients look for (oauth_lib.php).
+RewriteEngine On
+RewriteRule ^\.well-known/oauth-protected-resource(/mcp\.php)?$ oauth_meta.php?doc=resource [L,QSA]
+RewriteRule ^\.well-known/(oauth-authorization-server|openid-configuration)$ oauth_meta.php?doc=as [L,QSA]
+
+# Helper files are included by the endpoints, never served on their own.
+<FilesMatch "^(lib|auth_check|db_migrate|mail_lib|mail_config|oauth_lib|mcp_lib)\.php$">
+    Require all denied
+</FilesMatch>

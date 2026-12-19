@@ -17,6 +17,9 @@ All endpoints return JSON. Every endpoint except `auth.php`, `account.php` and `
 | `account.php` | POST | `{action: signup\|confirm\|decide\|forgot\|reset, …}` | Public. Request access, confirm, approve/reject, password reset (see BACKEND.md) |
 | `account.php` | GET | `?action=decision\|reset&t=TOKEN` | Public. Read a mailed link before acting on it |
 | `me.php` | POST | `{action:'password', current, password}` / `{action:'delete', password}` | Change password / delete account |
+| `tokens.php` | GET / POST / DELETE | `{name}` · `?id=N` · `?app=N` | MCP access tokens (shown once) and connected OAuth apps. App session only |
+| `mcp.php` | POST | JSON-RPC 2.0 (MCP, stateless JSON) | AI assistants. `Bearer tracker_…` (token or OAuth), never an app session |
+| `oauth_meta.php`, `oauth_register.php`, `oauth_authorize.php`, `oauth_token.php`, `oauth_revoke.php` | | OAuth 2.1 (PKCE S256, DCR, CIMD) | Public. Sign-in for MCP clients; also `/.well-known/oauth-*` via `.htaccess` |
 | `portfolios.php` | GET | `?user_id=N` | List portfolios for a user |
 | `portfolios.php` | POST | | Create portfolio |
 | `portfolios.php` | PUT | `?id=N` | Rename portfolio or change base_currency |

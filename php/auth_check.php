@@ -97,15 +97,24 @@ function use_token($pdo, $row) {
 // watchlists.user_id). Holdings, transactions and watchlist items hang off those,
 // so each check resolves the owner and answers 404 — never 403 — for someone
 // else's row, so ids don't reveal what exists.
+// Inside mcp.php ($GLOBALS['tracker_throw'], lib.php) these throw an ApiError instead of answering.
 function deny_not_found($what = 'Not found') {
+    if (!empty($GLOBALS['tracker_throw'])) throw new ApiError($what, 404);
     http_response_code(404);
+    echo json_encode(['error' => $what]);
+    exit;
+}
+
+function deny_bad_request($what) {
+    if (!empty($GLOBALS['tracker_throw'])) throw new ApiError($what, 400);
+    http_response_code(400);
     echo json_encode(['error' => $what]);
     exit;
 }
 
 function require_portfolio($pdo, $user, $pfId) {
     $pfId = (int)$pfId;
-    if ($pfId <= 0) { http_response_code(400); echo json_encode(['error' => 'portfolio_id required']); exit; }
+    if ($pfId <= 0) deny_bad_request('portfolio_id required');
     $s = $pdo->prepare("SELECT 1 FROM portfolios WHERE id = ? AND user_id = ?");
     $s->execute([$pfId, $user['id']]);
     if (!$s->fetchColumn()) deny_not_found('Portfolio not found');
@@ -114,7 +123,7 @@ function require_portfolio($pdo, $user, $pfId) {
 
 function require_watchlist($pdo, $user, $wlId) {
     $wlId = (int)$wlId;
-    if ($wlId <= 0) { http_response_code(400); echo json_encode(['error' => 'watchlist_id required']); exit; }
+    if ($wlId <= 0) deny_bad_request('watchlist_id required');
     $s = $pdo->prepare("SELECT 1 FROM watchlists WHERE id = ? AND user_id = ?");
     $s->execute([$wlId, $user['id']]);
     if (!$s->fetchColumn()) deny_not_found('Watchlist not found');

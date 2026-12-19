@@ -244,3 +244,19 @@ sector/industry from Yahoo's `assetProfile` module instead, which does work.)
 ### Watchlists vs portfolios
 
 A `watchlist` is a list of candidate symbols you're *thinking* about; a `portfolio` is what you actually own. Watchlists have no transactions, no snapshots, no holdings — just `{ticker, target_price, note}` rows. They share the user-scoped naming model (`watchlists.user_id`, `watchlists.base_currency`) so the frontend can render them the same way as portfolios.
+
+## AI assistants: MCP + OAuth (2026-12-19, ported from Cellar)
+
+- `mcp.php` is a stateless MCP server (JSON-RPC over HTTP POST, no SSE). Tools live in `mcp_lib.php`:
+  list_portfolios, get_holdings, get_transactions, add_transaction, get_notes, add_note, get_watchlists,
+  add_to_watchlist, get_quotes, get_screener_score. They use the same ownership helpers as the endpoints
+  (`require_portfolio` etc.), which throw `ApiError` inside MCP (`$GLOBALS['tracker_throw']`).
+- Auth is `Bearer tracker_…` from `tracker_api_tokens`: hand-made in the app (your name → AI assistants,
+  `tokens.php`) or issued by OAuth (`oauth_*.php`, grants in `tracker_oauth_grants`). App sessions never open
+  mcp.php and MCP tokens never open the app endpoints.
+- Holdings maths matches `computePosition()` in constants.js. Prices are the stored `quotes` rows, FX the
+  stored `<CCY>DKK=X` quotes — MCP never calls Yahoo.
+- `tracker_base()` (oauth_lib.php) is the issuer/resource URL, taken from the Host Cloud Run routed on, so
+  staging and prod each name themselves. Tables are created by `mcp_migrate()` on first use.
+- Shared bootstrap for the newer endpoints is `lib.php` (account, tokens, mcp, oauth). Helper files are
+  denied in `.htaccess`.
