@@ -642,17 +642,28 @@ function ScoreBlock({ ticker, altTicker, user, onRequireLogin, onDeleted }) {
   const basis    = data.roic_basis || data.diagnostics?.roic_basis || 'earnings';
   const barCls   = barColour(pctNum, data.conviction);
   const textCls  = pctColour(pctNum, data.conviction);
+  // Same place and form as the valuation model's date. A fresh score from the
+  // Worker may not carry scored_at yet — it was scored just now.
+  const scoredDate = String(data.scored_at || new Date().toISOString()).slice(0, 10);
 
   return (
     <div className="mx-4 mb-4">
-      {header(user ? (
-        <button onClick={handleScoreClick} disabled={scoring} title="Re-score with fresh data"
-          className="text-[10px] text-gray-400 hover:text-gray-700 disabled:opacity-40 transition-colors flex items-center gap-1">
-          {scoring
-            ? <><span className="spin inline-block">↻</span> <span>Scoring…</span></>
-            : <><span>✦</span> <span>Re-score</span></>}
-        </button>
-      ) : null)}
+      {header(
+        <div className="flex items-center gap-2">
+          {user && (
+            <button onClick={handleScoreClick} disabled={scoring} title="Re-score with fresh data"
+              className="text-[10px] text-gray-400 hover:text-gray-700 disabled:opacity-40 transition-colors flex items-center gap-1">
+              {scoring
+                ? <><span className="spin inline-block">↻</span> <span>Scoring…</span></>
+                : <><span>✦</span> <span>Re-score</span></>}
+            </button>
+          )}
+          {scoredDate && <>
+            {user && <span className="text-[10px] text-gray-300">·</span>}
+            <span className="text-[10px] text-gray-400" title="Last scored">{scoredDate}</span>
+          </>}
+        </div>
+      )}
 
       <div className="bg-white rounded-xl border border-gray-100 shadow-sm px-4 py-3">
         <div className="flex items-start justify-between mb-2">
