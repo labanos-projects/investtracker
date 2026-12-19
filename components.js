@@ -202,7 +202,7 @@ function PortfolioSwitcher({ portfolios, portfolioId, onSwitch, onCreateNew, onC
 }
 
 // ─── Login Modal ───────────────────────────────────────────────────────────
-function LoginModal({ onLogin, onClose }) {
+function LoginModal({ onLogin, onClose, required = false }) {
   const [email,    setEmail]    = useState('');
   const [password, setPassword] = useState('');
   const [error,    setError]    = useState(null);
@@ -224,11 +224,11 @@ function LoginModal({ onLogin, onClose }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className={`absolute inset-0 ${required ? 'bg-gray-900' : 'bg-black/50'}`} onClick={required ? undefined : onClose} />
       <div className="relative bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl shadow-2xl px-6 pt-5 pb-8">
         <div className="flex items-center justify-between mb-5">
-          <h2 className="font-bold text-gray-900 text-[16px]">Sign in to edit</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl px-1">✕</button>
+          <h2 className="font-bold text-gray-900 text-[16px]">{required ? 'Sign in to InvestTracker' : 'Sign in to edit'}</h2>
+          {!required && <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl px-1">✕</button>}
         </div>
         <form onSubmit={submit} className="space-y-4">
           <div>

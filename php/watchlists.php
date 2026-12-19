@@ -37,20 +37,21 @@ $body = json_decode(file_get_contents('php://input'), true) ?: [];
 
 // ─── Auth helper ─────────────────────────────────────────────────────────────
 require_once __DIR__ . '/auth_check.php';
+$user = require_auth($pdo);
 
 switch ($method) {
 
     // GET /watchlists.php — list all watchlists (public read)
     case 'GET':
-        $stmt = $pdo->query(
-            "SELECT id, name, base_currency, user_id FROM watchlists ORDER BY created_at ASC"
+        $stmt = $pdo->prepare(
+            "SELECT id, name, base_currency, user_id FROM watchlists WHERE user_id = ? ORDER BY created_at ASC"
         );
+        $stmt->execute([$user['id']]);
         echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC));
         break;
 
     // POST /watchlists.php — create {name, base_currency?}
     case 'POST':
-        $user    = require_auth($pdo);
         $name    = trim($body['name'] ?? '');
         $baseCcy = strtoupper(trim($body['base_currency'] ?? 'DKK'));
         if (!$name) { http_response_code(400); echo json_encode(['error' => 'name is required']); exit; }
@@ -67,8 +68,7 @@ switch ($method) {
 
     // PUT /watchlists.php?id=X — update {name?, base_currency?}
     case 'PUT':
-        require_auth($pdo);
-        if (!$id) { http_response_code(400); echo json_encode(['error' => 'id required']); exit; }
+        require_watchlist($pdo, $user, $id);
         $updates = []; $params = [];
         if (isset($body['name']) && trim($body['name']) !== '') {
             $updates[] = 'name = ?';
@@ -86,8 +86,7 @@ switch ($method) {
 
     // DELETE /watchlists.php?id=X — only if no items remain
     case 'DELETE':
-        require_auth($pdo);
-        if (!$id) { http_response_code(400); echo json_encode(['error' => 'id required']); exit; }
+        require_watchlist($pdo, $user, $id);
         $items = (int)$pdo->query("SELECT COUNT(*) FROM watchlist_items WHERE watchlist_id = $id")->fetchColumn();
         if ($items > 0) {
             http_response_code(409);

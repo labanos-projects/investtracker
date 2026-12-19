@@ -22,6 +22,7 @@ try {
 }
 
 require_once __DIR__ . '/db_migrate.php';
+require_once __DIR__ . '/auth_check.php';
 run_migrations($pdo);
 
 // ─── Method override (DELETE/PUT tunnelled via POST) ─────────────────────
@@ -31,10 +32,11 @@ if ($method === 'POST' && isset($_GET['_method'])) {
     if (in_array($override, ['PUT', 'DELETE'])) $method = $override;
 }
 
+$user = require_auth($pdo);
+
 // ─── GET — list items for a watchlist ────────────────────────────────────
 if ($method === 'GET') {
-    $wlId = (int)($_GET['watchlist_id'] ?? 0);
-    if (!$wlId) { http_response_code(400); echo json_encode(['error' => 'watchlist_id required']); exit; }
+    $wlId = require_watchlist($pdo, $user, $_GET['watchlist_id'] ?? 0);
     $stmt = $pdo->prepare(
         "SELECT id, watchlist_id, ticker, yh_ticker, company, ccy, sector, country,
                 target_price, note, date_added
@@ -52,7 +54,7 @@ if ($method === 'POST' && isset($_GET['batch'])) {
     $items = json_decode(file_get_contents('php://input'), true);
     if (!is_array($items)) { http_response_code(400); echo json_encode(['error' => 'Expected array']); exit; }
     $wlId = (int)($_GET['watchlist_id'] ?? ($items[0]['watchlist_id'] ?? 0));
-    if (!$wlId) { http_response_code(400); echo json_encode(['error' => 'watchlist_id required']); exit; }
+    require_watchlist($pdo, $user, $wlId);
     $stmt = $pdo->prepare(
         "INSERT IGNORE INTO watchlist_items
             (watchlist_id, ticker, yh_ticker, company, ccy, sector, country, target_price, note)
@@ -100,6 +102,7 @@ if ($method === 'POST') {
         echo json_encode(['error' => 'watchlist_id, ticker and company are required']);
         exit;
     }
+    require_watchlist($pdo, $user, $wlId);
     try {
         $stmt = $pdo->prepare(
             "INSERT INTO watchlist_items
@@ -131,6 +134,7 @@ if ($method === 'PUT') {
     $id   = (int)($_GET['id'] ?? 0);
     $data = json_decode(file_get_contents('php://input'), true);
     if (!$id) { http_response_code(400); echo json_encode(['error' => 'id required']); exit; }
+    require_watchlist_item($pdo, $user, $id);
 
     $updates = []; $params = [];
 
@@ -173,6 +177,7 @@ if ($method === 'PUT') {
 // ─── DELETE — remove item ─────────────────────────────────────────────────
 if ($method === 'DELETE') {
     $id = (int)($_GET['id'] ?? 0);
+    require_watchlist_item($pdo, $user, $id);
     $pdo->prepare("DELETE FROM watchlist_items WHERE id = ?")->execute([$id]);
     echo json_encode(['ok' => true]);
     exit;

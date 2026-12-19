@@ -24,6 +24,25 @@ const authHeaders = () => {
   return h;
 };
 
+// Every call to our own PHP API carries the login: since 2026-12-19 reads need it too.
+// Wrapping fetch once beats threading authHeaders() through ~40 call sites (several
+// GETs and the ticker page's deletes sent none). A 401 from any API call other than
+// auth.php means the session is gone: the App drops it and shows the sign-in screen.
+(() => {
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input, init = {}) => {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (!url.startsWith(API_BASE)) return nativeFetch(input, init);
+    const token   = localStorage.getItem('auth_token');
+    const headers = new Headers(init.headers || {});
+    if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+    return nativeFetch(input, { ...init, headers }).then(res => {
+      if (res.status === 401 && !url.startsWith(AUTH_API)) window.dispatchEvent(new Event('tracker:auth-expired'));
+      return res;
+    });
+  };
+})();
+
 // ─── normalizePfRow — DB row → app format ─────────────────────────────────────────────────
 const normalizePfRow = (row) => {
   const seed = {};  // seed data removed — DB is source of truth

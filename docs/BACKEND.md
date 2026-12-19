@@ -196,6 +196,21 @@ open while you log in elsewhere holds a stale token. The Worker verifies the
 token BEFORE doing ~30s of work and returns "Session expired — please sign in
 again"; reload the page. This looks like a bug and is not one.
 
+### Every endpoint needs a login (since 2026-12-19)
+
+Reads included: before this the API was public "read-only" and `portfolio.php` /
+`watchlist_items.php` took writes without any token. Now every endpoint except
+`auth.php` (login, setup check) and `meta.php` (static sector map, no data) starts
+with `$user = require_auth($pdo)` and checks ownership with the helpers in
+`auth_check.php`: `require_portfolio`, `require_watchlist`, `require_portfolio_row`
+(holdings, transactions by id), `require_watchlist_item`. Someone else's row is a
+404. Lists (`portfolios.php`, `watchlists.php`, notes, transactions without
+`portfolio_id`) return only the user's own rows. Notes have `user_id` (migration
+13; ticker-scoped, so portfolio_id can't say whose they are). Valuation models and
+screener results stay shared per ticker, but only for logged-in users. The
+frontend adds the token to every API call in one place (fetch wrapper in
+`constants.js`) and shows the sign-in screen until there is a session.
+
 ### Auth token lifecycle
 
 - 32-byte random hex; rotated on every login

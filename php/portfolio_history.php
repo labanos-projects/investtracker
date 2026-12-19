@@ -27,6 +27,7 @@ require_once 'db_migrate.php';
 run_migrations($pdo);
 
 require_once 'auth_check.php';
+$user = require_auth($pdo);
 
 // ── GET: return snapshot history for a portfolio ──────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -38,6 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         echo json_encode(['error' => 'Missing id']);
         exit;
     }
+    require_portfolio($pdo, $user, $pfId);
 
     $stmt = $pdo->prepare(
         "SELECT snapshot_date AS date, total_value AS value
@@ -57,7 +59,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
 // ── POST: upsert today's snapshot (auth required) ────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user = require_auth($pdo);
 
     $body  = json_decode(file_get_contents('php://input'), true) ?? [];
     $pfId  = (int)($body['portfolio_id'] ?? 0);

@@ -209,4 +209,16 @@ function run_migrations($pdo) {
                         WHERE coverage_pct IS NULL AND max_score = 72");
         } catch (Exception $e) {}
     }
+
+    // 13. Notes get an owner (2026-12-19). They are ticker-scoped, so portfolio_id can't say whose
+    //     they are (0 = written from the screener/watchlist). Backfill from the portfolio, else
+    //     the first user — the only user with data when this ran.
+    if ($tableExists('investment_notes') && !$hasCol('investment_notes', 'user_id')) {
+        try {
+            $pdo->exec("ALTER TABLE investment_notes ADD COLUMN user_id INT NULL AFTER id, ADD INDEX idx_user_ticker (user_id, ticker)");
+            $pdo->exec("UPDATE investment_notes n JOIN portfolios p ON p.id = n.portfolio_id SET n.user_id = p.user_id WHERE n.user_id IS NULL");
+            $first = (int)$pdo->query("SELECT id FROM users ORDER BY id LIMIT 1")->fetchColumn();
+            if ($first) $pdo->prepare("UPDATE investment_notes SET user_id = ? WHERE user_id IS NULL")->execute([$first]);
+        } catch (Exception $e) { /* raced with another request — fine */ }
+    }
 }

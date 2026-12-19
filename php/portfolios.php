@@ -37,18 +37,19 @@ $body = json_decode(file_get_contents('php://input'), true) ?: [];
 
 // ─── Auth helper ─────────────────────────────────────────────────────────────
 require_once __DIR__ . '/auth_check.php';
+$user = require_auth($pdo);
 
 switch ($method) {
 
-    // GET /portfolios.php — list all portfolios (public, no auth needed for read)
+    // GET /portfolios.php — the logged-in user's portfolios
     case 'GET':
-        $stmt = $pdo->query("SELECT id, name, base_currency, user_id FROM portfolios ORDER BY created_at ASC");
+        $stmt = $pdo->prepare("SELECT id, name, base_currency, user_id FROM portfolios WHERE user_id = ? ORDER BY created_at ASC");
+        $stmt->execute([$user['id']]);
         echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC));
         break;
 
     // POST /portfolios.php — create {name, base_currency?}
     case 'POST':
-        $user = require_auth($pdo);
         $name    = trim($body['name'] ?? '');
         $baseCcy = strtoupper(trim($body['base_currency'] ?? 'DKK'));
         if (!$name) { http_response_code(400); echo json_encode(['error' => 'name is required']); exit; }
@@ -61,8 +62,7 @@ switch ($method) {
 
     // PUT /portfolios.php?id=X — update {name?, base_currency?}
     case 'PUT':
-        require_auth($pdo);
-        if (!$id) { http_response_code(400); echo json_encode(['error' => 'id required']); exit; }
+        require_portfolio($pdo, $user, $id);
         $updates = [];
         $params  = [];
         if (isset($body['name']) && trim($body['name']) !== '') {
@@ -81,8 +81,7 @@ switch ($method) {
 
     // DELETE /portfolios.php?id=X — delete (only if no holdings)
     case 'DELETE':
-        require_auth($pdo);
-        if (!$id) { http_response_code(400); echo json_encode(['error' => 'id required']); exit; }
+        require_portfolio($pdo, $user, $id);
         $holdings = (int)$pdo->query("SELECT COUNT(*) FROM portfolio WHERE portfolio_id = $id")->fetchColumn();
         if ($holdings > 0) {
             http_response_code(409);
