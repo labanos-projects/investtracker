@@ -13,7 +13,7 @@ id INT AUTO_INCREMENT PK
 name VARCHAR(100)
 email VARCHAR(200) UNIQUE
 password_hash VARCHAR(255)   -- bcrypt ($2y$10$...); NOT recoverable
-api_token VARCHAR(64)        -- Bearer; rotated on every login; NULL when logged out
+api_token VARCHAR(64)        -- unused since 2026-12-19 (sessions are in tracker_sessions)
 created_at TIMESTAMP
 ```
 
@@ -189,13 +189,6 @@ practical way to apply a migration is to load the app in a browser once.
 
 `auth_check.php` uses a 3-fallback approach: `HTTP_AUTHORIZATION` → `REDIRECT_HTTP_AUTHORIZATION` → `getallheaders()`. `.htaccess` also adds `SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1`. New PHP endpoints doing auth must use `require_auth($pdo)` from `auth_check.php` (or, for `sql.php`, the dedicated `CLAUDE_SQL_TOKEN` check).
 
-### `api_token` rotates on every login
-
-`auth.php` issues a fresh token each time you sign in, so a browser tab left
-open while you log in elsewhere holds a stale token. The Worker verifies the
-token BEFORE doing ~30s of work and returns "Session expired — please sign in
-again"; reload the page. This looks like a bug and is not one.
-
 ### Every endpoint needs a login (since 2026-12-19)
 
 Reads included: before this the API was public "read-only" and `portfolio.php` /
@@ -211,14 +204,29 @@ screener results stay shared per ticker, but only for logged-in users. The
 frontend adds the token to every API call in one place (fetch wrapper in
 `constants.js`) and shows the sign-in screen until there is a session.
 
-### Auth token lifecycle
+### Logins, members and sessions (like Cellar, since 2026-12-19)
 
-- 32-byte random hex; rotated on every login
-- Stored in `localStorage` as `auth_token`
-- NULL'd in DB on logout
-- Cleared from `localStorage` on any 401 (stale token handling)
-- `users.password_hash` is bcrypt — **not recoverable**. To act as the user
-  against an authed endpoint, read `api_token` (or `localStorage.auth_token`).
+- A login = a `users` row + an active `tracker_members` row (`status` active|disabled, `is_admin`,
+  optional `password_hash` that wins over `users.password_hash`). The first migration run made every
+  user with a real password hash a member (Cellar-only rows copied from one.com have `'!cellar-only'`
+  and stay out) and `TRACKER_ADMIN_EMAIL` admin. Disable someone: `UPDATE tracker_members SET
+  status='disabled'` (their sessions stop at once).
+- Sessions: `tracker_sessions` (SHA-256 of a 32-byte bearer token, 180 days, one row per device).
+  Logging in no longer logs other devices out. `users.api_token` is no longer read or written.
+  Stored in `localStorage` as `auth_token`; any 401 from the API clears it and reloads to the sign-in screen.
+- `account.php` (public; the mailed one-time tokens are the authorisation): request access → confirm
+  mail (24 h) → admin approve mail (14 days, Reply-To = requester) → approve/reject; forgot password →
+  reset link (1 h) → new password, other sessions end. Tokens in `tracker_tokens` (SHA-256 only),
+  requests in `tracker_signups`. Links go to `https://tracker.labanos.dk/#/confirm|approve|reset?t=…`
+  (`accounts.js`); the page acts only on a tap. A login attempt with the right password for a request
+  that isn't through answers 403 `{reason: unconfirmed|pending}`.
+- Mail: `mail_lib.php` + `mail_config.php` (copied from Cellar), filled at container start from the
+  org secrets `SMTP_HOST/PORT/SECURE/USER/PASS`, `MAIL_FROM` (passed by cloud-run.yml). No SMTP_HOST =
+  sign-up and forgot answer 503, nothing else breaks.
+- `me.php`: change password (other devices logged out), delete account (everything the member owns;
+  shared valuations/screener/quotes stay; the last admin gets 409). **New user-owned tables must be
+  added to the delete list in me.php.**
+- `users.password_hash` is bcrypt — not recoverable.
 
 ### Method override for DELETE/PUT
 

@@ -92,6 +92,7 @@ Three independently deployed components:
 ├── index.html              # React SPA shell — loads every script below, in order
 ├── constants.js            # API URLs, formatters, CACHED_FX, computePosition
 ├── components.js           # Shared UI: forms, modals, login, portfolio switcher
+├── accounts.js             # Sign-in screen, request access, mailed-link pages, account sheet
 ├── app.js                  # App — state, view routing, price/FX fetching
 ├── ticker.js               # TickerPage — the shared company page
 ├── chart.js                # StockChart + PortfolioChart React components
@@ -120,7 +121,10 @@ Three independently deployed components:
 │   └── README.md           # Cloudflare Worker endpoint documentation
 │
 ├── php/
-│   ├── auth.php            # Login / logout / verify token / first-user setup
+│   ├── auth.php            # Login / logout / verify session / first-user setup
+│   ├── account.php         # Request access, approve, forgot/reset password (mailed links)
+│   ├── me.php              # Change password, delete account
+│   ├── mail_lib.php        # Tiny SMTP client (+ mail_config.php), from Cellar
 │   ├── auth_check.php      # Shared middleware: require_auth($pdo)
 │   ├── .htaccess           # Passes Authorization header through Apache CGI
 │   ├── db_migrate.php      # Idempotent schema migrations (run on every request)

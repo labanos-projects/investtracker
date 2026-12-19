@@ -234,4 +234,55 @@ function run_migrations($pdo) {
         source     VARCHAR(20)   NOT NULL DEFAULT 'yahoo',
         fetched_at TIMESTAMP     DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // 15. Logins like Cellar's (2026-12-19): members, sessions per device, access requests
+    //     and mailed one-time links. See auth_check.php and account.php.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS tracker_members (
+        user_id        INT PRIMARY KEY,
+        status         ENUM('active','disabled') NOT NULL DEFAULT 'active',
+        is_admin       TINYINT(1) NOT NULL DEFAULT 0,
+        password_hash  VARCHAR(255) NULL COMMENT 'tracker password; NULL = users.password_hash',
+        created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS tracker_sessions (
+        token_hash  CHAR(64) PRIMARY KEY,
+        user_id     INT NOT NULL,
+        created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        expires_at  DATETIME NOT NULL,
+        KEY idx_ts_user (user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS tracker_signups (
+        id             INT AUTO_INCREMENT PRIMARY KEY,
+        name           VARCHAR(100) NOT NULL,
+        email          VARCHAR(200) NOT NULL,
+        password_hash  VARCHAR(255) NOT NULL,
+        note           VARCHAR(500) NULL,
+        status         ENUM('unconfirmed','pending','approved','rejected') NOT NULL DEFAULT 'unconfirmed',
+        ip             VARCHAR(45) NULL,
+        user_id        INT NULL COMMENT 'set on approval',
+        created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        confirmed_at   DATETIME NULL,
+        decided_at     DATETIME NULL,
+        KEY idx_tsu_email (email),
+        KEY idx_tsu_ip (ip, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS tracker_tokens (
+        token_hash  CHAR(64) PRIMARY KEY,
+        purpose     ENUM('confirm','approve','reset') NOT NULL,
+        ref_id      INT NOT NULL,
+        created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        expires_at  DATETIME NOT NULL,
+        used_at     DATETIME NULL,
+        KEY idx_tt_ref (purpose, ref_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // First run only: everyone who could log in before keeps access — a users row with a
+    // real password hash (Cellar-only rows copied over have '!cellar-only' and stay out) —
+    // and the admin address becomes admin. Never runs again once a member exists.
+    if ($tableExists('users') && (int)$pdo->query("SELECT COUNT(*) FROM tracker_members")->fetchColumn() === 0) {
+        try {
+            $pdo->exec("INSERT IGNORE INTO tracker_members (user_id, status)
+                        SELECT id, 'active' FROM users WHERE password_hash LIKE '$%'");
+            $pdo->prepare("UPDATE tracker_members m JOIN users u ON u.id = m.user_id SET m.is_admin = 1 WHERE u.email = ?")
+                ->execute([defined('TRACKER_ADMIN_EMAIL') ? TRACKER_ADMIN_EMAIL : 'labanos@gmail.com']);
+        } catch (Exception $e) { /* users table not there yet on a very first boot */ }
+    }
 }

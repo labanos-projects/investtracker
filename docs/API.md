@@ -5,7 +5,7 @@
 
 ## PHP backend (https://labanos.dk/)
 
-All endpoints return JSON. Every endpoint except `auth.php` and `meta.php` requires `Authorization: Bearer <user-token>`, reads included, and only returns or changes the user's own portfolios, watchlists, holdings, transactions and notes (someone else's id → 404).
+All endpoints return JSON. Every endpoint except `auth.php`, `account.php` and `meta.php` requires `Authorization: Bearer <user-token>`, reads included, and only returns or changes the user's own portfolios, watchlists, holdings, transactions and notes (someone else's id → 404).
 
 | File | Method | Path / Query | Description |
 |---|---|---|---|
@@ -13,7 +13,10 @@ All endpoints return JSON. Every endpoint except `auth.php` and `meta.php` requi
 | `auth.php` | GET | (with token) | Verify token → `{id, name, email}` |
 | `auth.php` | POST | `?setup=1` | Create first user (one-time) |
 | `auth.php` | POST | (login) | `{email, password}` → `{id, name, email, token}` |
-| `auth.php` | DELETE | (via POST `?_method=DELETE`) | Logout / invalidate token |
+| `auth.php` | DELETE | (via POST `?_method=DELETE`) | Log out this device |
+| `account.php` | POST | `{action: signup\|confirm\|decide\|forgot\|reset, …}` | Public. Request access, confirm, approve/reject, password reset (see BACKEND.md) |
+| `account.php` | GET | `?action=decision\|reset&t=TOKEN` | Public. Read a mailed link before acting on it |
+| `me.php` | POST | `{action:'password', current, password}` / `{action:'delete', password}` | Change password / delete account |
 | `portfolios.php` | GET | `?user_id=N` | List portfolios for a user |
 | `portfolios.php` | POST | | Create portfolio |
 | `portfolios.php` | PUT | `?id=N` | Rename portfolio or change base_currency |
