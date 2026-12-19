@@ -67,6 +67,13 @@ jobs:
         env:
           CLAUDE_SQL_TOKEN: ${{ secrets.CLAUDE_SQL_TOKEN }}
           FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+          # Mail for sign-up / password reset (org-level, same as Cellar). Missing = mail off.
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
         run: |
           S="${{ steps.s.outputs.service }}"
           umask 077
@@ -74,7 +81,7 @@ jobs:
             echo "DB_HOST: \"/cloudsql/${{ steps.s.outputs.sql }}\""
             echo "DB_NAME: \"${{ steps.s.outputs.db }}\""
             echo "DB_USER: \"${{ steps.s.outputs.db }}\""
-            for k in CLAUDE_SQL_TOKEN FMP_API_KEY; do
+            for k in CLAUDE_SQL_TOKEN FMP_API_KEY SMTP_HOST SMTP_PORT SMTP_SECURE SMTP_USER SMTP_PASS MAIL_FROM; do
               v="${!k}"; if [ -n "$v" ]; then printf '%s: "%s"\n' "$k" "$(printf '%s' "$v" | sed 's/\\/\\\\/g; s/"/\\"/g')"; fi
             done
           } > "$RUNNER_TEMP/env.yaml"

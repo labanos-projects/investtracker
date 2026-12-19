@@ -23,6 +23,8 @@ try {
     exit;
 }
 
+require_once __DIR__ . '/db_migrate.php';
+run_migrations($pdo);
 require_once __DIR__ . '/auth_check.php';
 $user = require_auth($pdo); // shared per ticker, but only for logged-in users
 

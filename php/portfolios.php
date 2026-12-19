@@ -43,6 +43,12 @@ switch ($method) {
 
     // GET /portfolios.php — the logged-in user's portfolios
     case 'GET':
+        // A new member starts with one empty portfolio, so the app has something to switch to.
+        $has = $pdo->prepare("SELECT COUNT(*) FROM portfolios WHERE user_id = ?");
+        $has->execute([$user['id']]);
+        if (!(int)$has->fetchColumn()) {
+            $pdo->prepare("INSERT INTO portfolios (name, base_currency, user_id) VALUES ('My Portfolio', 'DKK', ?)")->execute([$user['id']]);
+        }
         $stmt = $pdo->prepare("SELECT id, name, base_currency, user_id FROM portfolios WHERE user_id = ? ORDER BY created_at ASC");
         $stmt->execute([$user['id']]);
         echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC));

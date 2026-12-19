@@ -23,13 +23,13 @@ try {
     exit;
 }
 
-require_once __DIR__ . '/auth_check.php';
-$user = require_auth($pdo); // shared per ticker, but only for logged-in users
 require_once __DIR__ . '/db_migrate.php';
 
 // Schema lives in db_migrate.php (repo convention) — including the v11
 // screener columns. The old inline CREATE TABLE here has been removed.
 run_migrations($pdo);
+require_once __DIR__ . '/auth_check.php';
+$user = require_auth($pdo); // shared per ticker, but only for logged-in users
 
 $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'POST' && isset($_GET['_method'])) {

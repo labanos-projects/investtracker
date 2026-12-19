@@ -47,6 +47,8 @@ function App() {
   const [setupNeeded,  setSetupNeeded]  = useState(false);
   const [showLogin,    setShowLogin]    = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
+  const [authLink,     setAuthLink]     = useState(authLinkFromHash);   // #/confirm|approve|reset?t=…
+  const [showAccount,  setShowAccount]  = useState(false);
 
   // ── Portfolio from DB ───────────────────────────────────────────────────────
   const portfolioRef = React.useRef([]);
@@ -237,7 +239,7 @@ function App() {
 
   const handleLogin = useCallback((data) => {
     localStorage.setItem('auth_token', data.token);
-    setUser({ id: data.id, name: data.name, email: data.email });
+    setUser({ id: data.id, name: data.name, email: data.email, is_admin: !!data.is_admin });
     setShowLogin(false);
     setPendingAction(prev => { if (prev) { prev(); return null; } return null; });
   }, []);
@@ -455,6 +457,15 @@ function App() {
 
   // Nothing is readable without a login (since 2026-12-19): until the session is
   // known, show a blank screen; without one, the sign-in screen (or first-user setup).
+  // A mailed link (confirm email, approve a request, reset password) works logged in or out.
+  if (authLink) {
+    return (
+      <div className="min-h-screen bg-gray-900">
+        <AuthLinkPage route={authLink.route} token={authLink.token} onLogin={handleLogin}
+          onDone={() => { window.history.replaceState(null, '', window.location.pathname); setAuthLink(null); }} />
+      </div>
+    );
+  }
   if (!authChecked) {
     return <div className="min-h-screen bg-gray-900" />;
   }
@@ -463,7 +474,7 @@ function App() {
       <div className="min-h-screen bg-gray-900">
         {setupNeeded
           ? <SetupModal onComplete={handleSetupComplete} />
-          : <LoginModal required onLogin={handleLogin} onClose={() => {}} />}
+          : <SignInScreen onLogin={handleLogin} />}
       </div>
     );
   }
@@ -610,10 +621,9 @@ function App() {
         <div className="flex items-center gap-2">
           {user ? (
             <div className="flex items-center gap-2">
-              <span className="text-[11px] text-gray-400 hidden sm:block">{user.name}</span>
-              <button onClick={handleLogout}
+              <button onClick={() => setShowAccount(true)} title="Your account"
                 className="text-[11px] text-gray-400 hover:text-white transition-colors px-2 py-1 rounded-lg border border-gray-700 hover:border-gray-500">
-                Sign out
+                {user.name || 'Account'}
               </button>
             </div>
           ) : authChecked ? (
@@ -667,6 +677,11 @@ function App() {
           user={user}
           portfolioId={portfolioId}
         />
+      )}
+
+      {/* ── Account sheet (name in the header) ── */}
+      {showAccount && user && (
+        <AccountSheet user={user} onClose={() => setShowAccount(false)} onLogout={handleLogout} />
       )}
 
       {/* ── Login Modal ── */}

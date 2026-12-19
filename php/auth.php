@@ -38,6 +38,10 @@ $pdo->exec("
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 ");
 
+require_once __DIR__ . '/db_migrate.php';
+run_migrations($pdo);
+require_once __DIR__ . '/auth_check.php';
+
 // ─── Method override ─────────────────────────────────────────────────────────
 $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'POST' && isset($_GET['_method'])) {
@@ -46,90 +50,75 @@ if ($method === 'POST' && isset($_GET['_method'])) {
 }
 $body = json_decode(file_get_contents('php://input'), true) ?: [];
 
-// Apache CGI/FastCGI often strips HTTP_AUTHORIZATION — try all fallbacks
-function get_auth_header() {
-    if (!empty($_SERVER['HTTP_AUTHORIZATION']))          return $_SERVER['HTTP_AUTHORIZATION'];
-    if (!empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) return $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
-    if (function_exists('getallheaders')) {
-        foreach (getallheaders() as $k => $v) {
-            if (strtolower($k) === 'authorization') return $v;
-        }
-    }
-    return '';
-}
+function auth_out($data, $code = 200) { http_response_code($code); echo json_encode($data); exit; }
 
+// Sessions per device in tracker_sessions (see auth_check.php); only active
+// tracker_members log in. Their password is tracker_members.password_hash when set
+// (accounts made by sign-up, or after a reset), else users.password_hash.
 switch ($method) {
 
-    // ── GET /auth.php                → check current token → {id,name,email} or 401
+    // ── GET /auth.php                → {id,name,email,is_admin} for the bearer token, or 401
     // ── GET /auth.php?setup_check=1  → {setupNeeded: true/false}
     case 'GET':
         if (isset($_GET['setup_check'])) {
             $count = (int)$pdo->query("SELECT COUNT(*) FROM users")->fetchColumn();
-            echo json_encode(['setupNeeded' => $count === 0]);
-            break;
+            auth_out(['setupNeeded' => $count === 0]);
         }
-        $header = get_auth_header();
-        if (!preg_match('/^Bearer (.+)$/', $header, $m)) {
-            http_response_code(401); echo json_encode(['error' => 'Not authenticated']); exit;
-        }
-        $stmt = $pdo->prepare("SELECT id, name, email FROM users WHERE api_token = ?");
-        $stmt->execute([trim($m[1])]);
-        $user = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$user) { http_response_code(401); echo json_encode(['error' => 'Invalid token']); exit; }
-        echo json_encode($user);
-        break;
+        auth_out(require_auth($pdo));
 
-    // ── POST /auth.php             → login {email, password} → {id,name,email,token}
-    // ── POST /auth.php?setup=1     → create first user {name,email,password} — only if no users exist
+    // ── POST /auth.php             → login {email, password} → {id,name,email,is_admin,token}
+    //                                  403 {error, reason:'unconfirmed'|'pending'} for a request that isn't through yet
+    // ── POST /auth.php?setup=1     → create the first user (admin) {name,email,password} — only if no users exist
     case 'POST':
         if (isset($_GET['setup'])) {
             $count = (int)$pdo->query("SELECT COUNT(*) FROM users")->fetchColumn();
-            if ($count > 0) {
-                http_response_code(403); echo json_encode(['error' => 'Setup already completed']); exit;
-            }
+            if ($count > 0) auth_out(['error' => 'Setup already completed'], 403);
             $name  = trim($body['name']     ?? '');
             $email = strtolower(trim($body['email'] ?? ''));
             $pass  = $body['password'] ?? '';
-            if (!$name || !$email || strlen($pass) < 6) {
-                http_response_code(400);
-                echo json_encode(['error' => 'name, email and a password of at least 6 characters are required']);
-                exit;
+            if (!$name || !$email || strlen($pass) < 8) {
+                auth_out(['error' => 'name, email and a password of at least 8 characters are required'], 400);
             }
-            $hash  = password_hash($pass, PASSWORD_DEFAULT);
-            $token = bin2hex(random_bytes(32));
-            $stmt  = $pdo->prepare("INSERT INTO users (name, email, password_hash, api_token) VALUES (?,?,?,?)");
-            $stmt->execute([$name, $email, $hash, $token]);
+            $pdo->prepare("INSERT INTO users (name, email, password_hash) VALUES (?,?,?)")
+                ->execute([$name, $email, password_hash($pass, PASSWORD_DEFAULT)]);
             $id = (int)$pdo->lastInsertId();
-            http_response_code(201);
-            echo json_encode(['id' => $id, 'name' => $name, 'email' => $email, 'token' => $token]);
-        } else {
-            $email = strtolower(trim($body['email'] ?? ''));
-            $pass  = $body['password'] ?? '';
-            if (!$email || !$pass) {
-                http_response_code(400); echo json_encode(['error' => 'email and password required']); exit;
-            }
-            $stmt = $pdo->prepare("SELECT id, name, email, password_hash FROM users WHERE email = ?");
-            $stmt->execute([$email]);
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
-            if (!$user || !password_verify($pass, $user['password_hash'])) {
-                http_response_code(401); echo json_encode(['error' => 'Invalid email or password']); exit;
-            }
-            // Rotate token on every login
-            $token = bin2hex(random_bytes(32));
-            $pdo->prepare("UPDATE users SET api_token = ? WHERE id = ?")->execute([$token, $user['id']]);
-            echo json_encode(['id' => $user['id'], 'name' => $user['name'], 'email' => $user['email'], 'token' => $token]);
+            $pdo->prepare("INSERT INTO tracker_members (user_id, status, is_admin) VALUES (?, 'active', 1)")->execute([$id]);
+            auth_out(['id' => $id, 'name' => $name, 'email' => $email, 'is_admin' => true, 'token' => create_session($pdo, $id)], 201);
         }
-        break;
+        $email = strtolower(trim($body['email'] ?? ''));
+        $pass  = $body['password'] ?? '';
+        if (!$email || !$pass) auth_out(['error' => 'email and password required'], 400);
+        $stmt = $pdo->prepare("SELECT u.id, u.name, u.email, m.is_admin, COALESCE(m.password_hash, u.password_hash) AS hash
+                               FROM users u JOIN tracker_members m ON m.user_id = u.id AND m.status = 'active'
+                               WHERE u.email = ?");
+        $stmt->execute([$email]);
+        $u = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$u || !password_verify($pass, $u['hash'])) {
+            // Right password for a request that isn't through yet → say so, not "wrong password".
+            $q = $pdo->prepare("SELECT status, password_hash FROM tracker_signups
+                                WHERE email = ? AND status IN ('unconfirmed','pending') ORDER BY id DESC");
+            $q->execute([$email]);
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $su) {
+                if (!password_verify($pass, $su['password_hash'])) continue;
+                auth_out(['error' => $su['status'] === 'pending'
+                        ? 'Your request is waiting for approval — you’ll get a mail when you’re in.'
+                        : 'Please confirm your email first — check your inbox for the link.',
+                     'reason' => $su['status']], 403);
+            }
+            sleep(1); // slow down guessing
+            auth_out(['error' => 'Invalid email or password'], 401);
+        }
+        $id = (int)$u['id'];
+        auth_out(['id' => $id, 'name' => $u['name'], 'email' => $u['email'],
+                  'is_admin' => (bool)$u['is_admin'], 'token' => create_session($pdo, $id)]);
 
-    // ── DELETE /auth.php  (via POST?_method=DELETE) → logout, invalidate token
+    // ── DELETE /auth.php  (via POST?_method=DELETE) → log out this device
     case 'DELETE':
-        $header = get_auth_header();
-        if (preg_match('/^Bearer (.+)$/', $header, $m)) {
-            $pdo->prepare("UPDATE users SET api_token = NULL WHERE api_token = ?")->execute([trim($m[1])]);
+        if ($t = bearer_token()) {
+            $pdo->prepare("DELETE FROM tracker_sessions WHERE token_hash = ?")->execute([hash('sha256', $t)]);
         }
-        echo json_encode(['success' => true]);
-        break;
+        auth_out(['success' => true]);
 
     default:
-        http_response_code(405); echo json_encode(['error' => 'Method not allowed']);
+        auth_out(['error' => 'Method not allowed'], 405);
 }
