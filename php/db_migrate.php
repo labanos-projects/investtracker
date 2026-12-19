@@ -221,4 +221,17 @@ function run_migrations($pdo) {
             if ($first) $pdo->prepare("UPDATE investment_notes SET user_id = ? WHERE user_id IS NULL")->execute([$first]);
         } catch (Exception $e) { /* raced with another request — fine */ }
     }
+
+    // 14. quotes — last known quote per symbol (stocks and FX pairs), shared market data
+    //     written by the app after each live fetch, read back when the live source fails.
+    //     See quotes.php. quote_time = the exchange's epoch seconds, NULL = unknown.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS quotes (
+        symbol     VARCHAR(30)   NOT NULL PRIMARY KEY,
+        price      DECIMAL(20,6) NOT NULL,
+        chg_pct    DECIMAL(12,6) NULL,
+        quote_time INT UNSIGNED  NULL,
+        tz         VARCHAR(40)   NULL,
+        source     VARCHAR(20)   NOT NULL DEFAULT 'yahoo',
+        fetched_at TIMESTAMP     DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }

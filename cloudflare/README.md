@@ -7,7 +7,7 @@ Account: labanos@gmail.com
 
 Deploys are triggered by any change under `cloudflare/`, via
 `.github/workflows/deploy-worker.yml`. Secrets bound at deploy time:
-`GEMINI_API_KEY`, `FMP_API_KEY`, `GSHEET_URL`.
+`GEMINI_API_KEY`, `FMP_API_KEY`, `SEC_CONTACT`.
 
 ## Endpoints
 
@@ -40,8 +40,7 @@ Notes:
 - `regularMarketTime` is epoch **seconds**, and is `null` when no source gave
   one. Null means unknown and must render as unknown — substituting the current
   time is what hid a seven-hour outage on 2026-08-06.
-- `source` is `yahoo` or `gsheet`, so which feed produced a price is visible
-  rather than inferred.
+- `source` is always `yahoo` (the Google Sheet fallback was removed in v27).
 - Uses `/v8/finance/chart`, one request per symbol. **`/v7/finance/quote` is
   gone** — it returns 401 `"User is unable to access this feature"` from every
   colo, so the batch branch that used it was removed in v22.
@@ -49,26 +48,13 @@ Notes:
   deliberate: a US holding before 15:30 CET has not moved today, and reporting
   yesterday's move as today's is the bug this logic prevents.
 
-### Google Sheets fallback
+### When Yahoo is stale or down
 
-Since v24, `?symbols=` also fetches a `GOOGLEFINANCE`-backed sheet (see
-[`../google-sheets/`](../google-sheets/)) and, **per symbol**, keeps whichever
-source has the newer quote time. Yahoo wins ties and anything within 15
-minutes, so it stays primary while healthy.
-
-Comparing the two sources against each other avoids the question that has no
-wall-clock answer: *is this quote stale?* A US quote timestamped yesterday
-22:00 is correct at 09:00 CET and broken at 17:00, and telling those apart
-needs a market calendar with holidays and half-days. Comparison needs none of
-it, handles a partial recovery symbol-by-symbol, and unwinds itself when Yahoo
-returns — no flag to unset.
-
-FX pairs have no `tradetime` from Google and cannot be compared, so they follow
-a batch-level verdict: if the sheet is materially newer on at least half the
-comparable symbols, it supplies the rates too. Without that, base-currency
-conversion runs on frozen rates while every equity beside it is fresh.
-
-Missing `GSHEET_URL`, or any failure fetching it, simply means Yahoo-only.
+There is no second live source any more (the `GOOGLEFINANCE` sheet of v24–v26
+was removed 2026-12-19: every symbol had to be typed into it by hand, and it only
+ever won during the 2026-08-06 outage). The app stores the last quote it saw per
+symbol in `php/quotes.php` and shows that, with its real quote time, when this
+endpoint fails or drops a symbol.
 
 ### `?symbols=SYM&diag=1` — What the upstreams actually say
 

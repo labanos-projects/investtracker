@@ -32,6 +32,8 @@ function App() {
   const [portfolios,    setPortfolios]    = useState([]);
   const [portfolioId,   setPortfolioId]   = useState(null);
   const [baseCcy,       setBaseCcy]       = useState('DKK');
+  const baseCcyRef = React.useRef('DKK');
+  useEffect(() => { baseCcyRef.current = baseCcy; }, [baseCcy]);
   const [pfListLoaded,  setPfListLoaded]  = useState(false);
 
   // ── View / Watchlist state ──
@@ -308,76 +310,104 @@ function App() {
     setTimeout(() => fetchPrices(true), 200);
   }, []);
 
+  // Prices: one live source (the Worker, Yahoo underneath) and one memory
+  // (quotes.php, the last quote seen per symbol, shared). Every live answer is
+  // stored; any symbol the live source doesn't answer comes from the store with
+  // the exchange time it really had, so a Yahoo outage shows yesterday's price
+  // marked as yesterday's, never 0 and never a fake "now". Replaces the direct
+  // Yahoo call (CORS-blocked), corsproxy.io and the Google Sheet fallback.
   const fetchPrices = useCallback(async (silent=false) => {
     const pf = portfolioRef.current;
     if (!silent) setLoading(true);
     setRefreshing(true);
 
-    const stockSyms = pf.map(p => p.yhTicker);
-    const fxSyms    = ['USDDKK=X','EURDKK=X','CADDKK=X'];
-    const symbols   = [...stockSyms, ...fxSyms].join(',');
-    const workerUrl = `${WORKER_URL}?symbols=${symbols}`;
-    const apiUrl    = `https://query2.finance.yahoo.com/v7/finance/quote?symbols=${symbols}&fields=regularMarketPrice,regularMarketChangePercent`;
+    const stockSyms = [...new Set(pf.map(p => p.yhTicker).filter(Boolean))];
+    const fxSyms    = fxSymbolsFor([...pf.map(p => p.ccy), baseCcyRef.current, 'USD', 'EUR']);
+    const symbols   = [...stockSyms, ...fxSyms];
+    if (symbols.length === 0) { setLoading(false); setRefreshing(false); return; }
 
-    const sources = [
-      workerUrl,
-      apiUrl,
-      `https://corsproxy.io/?${encodeURIComponent(apiUrl)}`,
-    ];
-
-    let rows = null;
-    for (const url of sources) {
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 8000);
-        const res = await fetch(url, { signal: controller.signal });
-        clearTimeout(timeout);
-        if (!res.ok) continue;
-        const json = await res.json();
-        const result = json?.quoteResponse?.result || [];
-        if (result.length > 0) { rows = result; break; }
-      } catch (e) { continue; }
-    }
-
+    let rows = [];
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10000);
+      const res = await fetch(`${WORKER_URL}?symbols=${symbols.map(encodeURIComponent).join(',')}`, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (res.ok) rows = (await res.json())?.quoteResponse?.result || [];
+    } catch (e) { /* live source down — the store covers it below */ }
     setFetchedAt(new Date());
 
-    if (rows) {
-      const newPrices = {};
-      const newFx = { ...CACHED_FX };
-      rows.forEach(q => {
-        const price  = q.regularMarketPrice;
-        const chgPct = (q.regularMarketChangePercent ?? 0) / 100;
-        // Epoch SECONDS from the worker (v18+). Absent on older worker builds
-        // and on symbols Yahoo gave no time for — null is a valid answer here
-        // and renders as unknown, never as the current time.
-        const quoteTime = q.regularMarketTime ? new Date(q.regularMarketTime * 1000) : null;
-        const tz        = q.exchangeTimezoneName || null;
-        if      (q.symbol === 'USDDKK=X') newFx.USD = price;
-        else if (q.symbol === 'EURDKK=X') newFx.EUR = price;
-        else if (q.symbol === 'CADDKK=X') newFx.CAD = price;
-        else newPrices[q.symbol] = { price, chgPct, quoteTime, tz };
-      });
-      setPrices(newPrices);
-      setFx(newFx);
-      setIsLive(true);
-      // The OLDEST quote, not the newest: the header should report the worst
-      // case on screen. One holding stuck at Friday's close is the fact worth
-      // surfacing, and a max() would hide it behind whatever ticked last.
-      const stamps = Object.values(newPrices).map(p => p.quoteTime).filter(Boolean).map(d => d.getTime());
-      setLastUpdated(stamps.length ? new Date(Math.min(...stamps)) : null);
-    } else {
-      setIsLive(false);
-      setLastUpdated(CACHED_AS_OF);
-      if (Object.keys(prices).length === 0) {
-        const cached = {};
-        pf.forEach(p => { cached[p.yhTicker] = { price: p.cachedPrice || 0, chgPct: p.cachedChg || 0, quoteTime: null, tz: null }; });
-        setPrices(cached);
-        setFx(CACHED_FX);
-      }
+    // Epoch SECONDS from the worker. Null = the source gave no time: rendered as
+    // unknown, never replaced with the current time.
+    const quotes = {};
+    rows.forEach(q => {
+      if (!q || !q.symbol || !(q.regularMarketPrice > 0)) return;
+      quotes[q.symbol] = {
+        price:     q.regularMarketPrice,
+        chgPct:    (q.regularMarketChangePercent ?? 0) / 100,
+        quoteTime: q.regularMarketTime ? new Date(q.regularMarketTime * 1000) : null,
+        tz:        q.exchangeTimezoneName || null,
+        stored:    false,
+      };
+    });
+
+    if (Object.keys(quotes).length) {
+      fetch(QUOTES_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.entries(quotes).map(([symbol, q]) => ({
+          symbol, price: q.price, chgPct: q.chgPct, tz: q.tz, source: 'yahoo',
+          quoteTime: q.quoteTime ? Math.floor(q.quoteTime.getTime() / 1000) : null,
+        }))),
+      }).catch(() => {});
     }
+
+    const missing = symbols.filter(s => !quotes[s]);
+    if (missing.length) {
+      try {
+        const res = await fetch(`${QUOTES_API}?symbols=${missing.map(encodeURIComponent).join(',')}`);
+        const stored = res.ok ? await res.json() : {};
+        const today = cphDay(new Date());
+        missing.forEach(s => {
+          const q = stored[s];
+          if (!q || !(q.price > 0)) return;
+          const quoteTime = q.quoteTime ? new Date(q.quoteTime * 1000) : null;
+          quotes[s] = {
+            price: q.price,
+            // A stored quote from an earlier day has not moved today.
+            chgPct: quoteTime && cphDay(quoteTime) === today ? (q.chgPct || 0) : 0,
+            quoteTime, tz: q.tz || null, stored: true,
+          };
+        });
+      } catch (e) { /* nothing stored either — keep what is on screen */ }
+    }
+
+    const newPrices = {};
+    const newFx = {};
+    Object.entries(quotes).forEach(([sym, q]) => {
+      const m = sym.match(/^([A-Z]{3})DKK=X$/);
+      if (m) newFx[m[1]] = q.price;
+      else newPrices[sym] = q;
+    });
+
+    // Merge rather than replace: a symbol that failed this round keeps its last
+    // value on screen. (Switching portfolio clears prices on purpose.)
+    setPrices(prev => ({ ...prev, ...newPrices }));
+    setFx(prev => ({ ...CACHED_FX, ...prev, ...newFx, DKK: 1 }));
+    const stockQuotes = stockSyms.map(s => newPrices[s]).filter(Boolean);
+    setIsLive(stockQuotes.length > 0 && stockQuotes.every(q => !q.stored));
+    // The OLDEST quote, not the newest: the header should report the worst
+    // case on screen. One holding stuck at Friday's close is the fact worth
+    // surfacing, and a max() would hide it behind whatever ticked last.
+    const stamps = stockQuotes.map(q => q.quoteTime).filter(Boolean).map(d => d.getTime());
+    setLastUpdated(stamps.length ? new Date(Math.min(...stamps)) : null);
     setLoading(false);
     setRefreshing(false);
   }, []);
+
+  // A new display currency may need an FX pair we haven't fetched.
+  useEffect(() => {
+    if (portfolioLoaded && baseCcy !== 'DKK' && !fx[baseCcy]) fetchPrices(true);
+  }, [baseCcy]);
 
   useEffect(() => {
     if (!portfolioLoaded) return;
@@ -697,7 +727,7 @@ function App() {
               <span>
                 {!isLive ? (
                   <>
-                    ⚠ Cached prices from{' '}
+                    ⚠ Stored prices — oldest from{' '}
                     <span className="font-semibold mono">{lastUpdated ? cphTime(lastUpdated) : '–'}</span>
                     {' '}
                     <span className="opacity-70">{lastUpdated ? cphDate(lastUpdated) : ''}</span>
@@ -715,7 +745,7 @@ function App() {
               </span>
               {isLive
                 ? <span className="opacity-70">checked <span className="mono">{fetchedAt ? cphTime(fetchedAt) : '–'}</span></span>
-                : <span className="font-medium">Live data unavailable</span>}
+                : <span className="font-medium">Live source didn't answer for all holdings</span>}
             </div>
           )}
 
@@ -868,10 +898,9 @@ function App() {
               {/* ── Footer: FX rates ── */}
               <div className="px-4 py-3 text-[11px] text-gray-400 text-center border-t border-gray-100 bg-white mt-0">
                 FX → {baseCcy}: &nbsp;
-                {baseCcy !== 'USD' && <>USD {(fx.USD/(fx[baseCcy]||1)).toFixed(4)}&nbsp;·&nbsp;</>}
-                {baseCcy !== 'EUR' && <>EUR {(fx.EUR/(fx[baseCcy]||1)).toFixed(4)}&nbsp;·&nbsp;</>}
-                {baseCcy !== 'DKK' && <>DKK {(1/(fx[baseCcy]||1)).toFixed(4)}&nbsp;·&nbsp;</>}
-                {baseCcy !== 'CAD' && <>CAD {(fx.CAD/(fx[baseCcy]||1)).toFixed(4)}</>}
+                {Object.keys(fx).filter(c => c !== baseCcy).sort().map((c, i) => (
+                  <React.Fragment key={c}>{i > 0 && <>&nbsp;·&nbsp;</>}{c} {(fx[c]/(fx[baseCcy]||1)).toFixed(4)}</React.Fragment>
+                ))}
                 {!isLive && <span className="ml-2 text-amber-500">cached</span>}
               </div>
             </>
