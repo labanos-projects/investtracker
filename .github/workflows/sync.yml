@@ -51,10 +51,14 @@ jobs:
         run: |
           sudo apt-get install -y -qq sshpass >/dev/null
           umask 077
-          sshpass -p "${{ secrets.SFTP_PASS }}" ssh -C -o BatchMode=no \
-            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
-            -p ${{ secrets.SFTP_PORT }} "${{ secrets.SFTP_USER }}@${{ secrets.SFTP_HOST }}" \
-            "cd '$WEBROOT' && php" < tools/sync/export.php > "$RUNNER_TEMP/dump.jsonl"
+          # IPv4 only + 3 tries: the runner's route to one.com sometimes says "Network is unreachable".
+          for n in 1 2 3; do
+            sshpass -p "${{ secrets.SFTP_PASS }}" ssh -C -4 -o BatchMode=no -o ConnectTimeout=30 \
+              -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+              -p ${{ secrets.SFTP_PORT }} "${{ secrets.SFTP_USER }}@${{ secrets.SFTP_HOST }}" \
+              "cd '$WEBROOT' && php" < tools/sync/export.php > "$RUNNER_TEMP/dump.jsonl" && break
+            echo "::warning::SSH attempt $n failed"; sleep 20
+          done
           tail -1 "$RUNNER_TEMP/dump.jsonl" | grep -q '"end":true' || { echo "::error::export did not finish"; head -c 300 "$RUNNER_TEMP/dump.jsonl"; exit 1; }
           echo "Exported $(wc -l < "$RUNNER_TEMP/dump.jsonl") lines, $(du -h "$RUNNER_TEMP/dump.jsonl" | cut -f1)"
 
