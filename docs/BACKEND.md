@@ -162,7 +162,7 @@ revenue, gross_profit, op_income, net_income, shares DECIMAL
 
 ## Database — how I (Claude) work with it
 
-For ad-hoc queries I POST to `https://labanos.dk/sql.php` with `Authorization: Bearer <CLAUDE_SQL_TOKEN>` and a JSON body:
+Since 2026-12-19 the data lives in Cloud SQL; for ad-hoc queries I POST to the platform's `claude-sql` service (`https://claude-sql-nqmkadep6q-ew.a.run.app/`, body `{"db": "investtracker_prod", …}`, token in Secret Manager `claude-sql-token`). The old `https://labanos.dk/sql.php` (frozen one.com data) took `Authorization: Bearer <CLAUDE_SQL_TOKEN>` and a JSON body:
 
 ```json
 { "sql": "SELECT id, name FROM portfolios WHERE user_id = ?", "params": [1] }

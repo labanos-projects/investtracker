@@ -1,12 +1,8 @@
-name: Deploy PHP to labanos.dk
+name: Deploy PHP to labanos.dk (legacy, one.com)
 
+# Retired 2026-12-19: the API runs on Google Cloud Run now (see CLAUDE.md); one.com's copy is frozen. Manual runs only.
 on:
   workflow_dispatch:
-  push:
-    branches: [master]
-    paths:
-      - 'php/*.php'
-      - '.github/workflows/deploy-php.yml'
 
 jobs:
   deploy:
