@@ -59,6 +59,9 @@
 //       symbol typed into the sheet by hand and only ever won during a Yahoo
 //       outage; the app now shows the last stored quote with its real date
 //       instead (php/quotes.php). ?symbols= is Yahoo-only again.
+// v28 – Yahoo quoteSummary retries once with a fresh cookie + crumb, and a
+//       handshake that returns no real crumb is no longer cached. A stale
+//       crumb left the screener with "No market cap" / "No insider data".
 // v26 – ?index_movers=SP500|NDX|DJI|OMXC25 : constituents ranked by their
 //       contribution to the index move (weight × return), not by raw % change.
 //       See markets.js.
