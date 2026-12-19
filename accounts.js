@@ -44,11 +44,19 @@ const AccLink = ({ children, ...props }) => (
   <button type="button" {...props} className="text-[12px] text-blue-600 hover:underline">{children}</button>
 );
 
+// While a sheet is open the page behind it must not scroll (html + body, so iOS Safari obeys too).
+const useScrollLock = () => useEffect(() => {
+  const els = [document.documentElement, document.body];
+  const before = els.map(e => e.style.overflow);
+  els.forEach(e => { e.style.overflow = 'hidden'; });
+  return () => els.forEach((e, i) => { e.style.overflow = before[i]; });
+}, []);
+
 // A centred card on the dark background — the whole screen while logged out.
-const AccCard = ({ title, subtitle, children, onClose }) => (
-  <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+const AccCard = ({ title, subtitle, children, onClose }) => { useScrollLock(); return (
+  <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center overscroll-none">
     <div className={`absolute inset-0 ${onClose ? 'bg-black/50' : 'bg-gray-900'}`} onClick={onClose || undefined} />
-    <div className="relative bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl shadow-2xl px-6 pt-5 pb-8 max-h-[95vh] overflow-y-auto">
+    <div className="relative bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl shadow-2xl px-6 pt-5 pb-8 max-h-[95vh] overflow-y-auto overscroll-contain">
       <div className="flex items-center justify-between mb-1">
         <h2 className="font-bold text-gray-900 text-[16px]">{title}</h2>
         {onClose && <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl px-1">✕</button>}
@@ -57,7 +65,7 @@ const AccCard = ({ title, subtitle, children, onClose }) => (
       {children}
     </div>
   </div>
-);
+); };
 
 function SignInScreen({ onLogin }) {
   const [mode,     setMode]     = useState('login');   // login | signup | forgot | sent
