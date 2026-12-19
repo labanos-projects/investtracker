@@ -55,9 +55,9 @@ Three independently deployed components:
     │     Runs the AI valuation (filed actuals + grounded Gemini assumptions)
     │     Runs the screener (EDGAR + Yahoo + FMP + grounded Gemini)
     │
-    └─→ PHP API (labanos.dk)
-          Shared hosting on one.com
-          MySQL database (shared with `di` and `fitness_buddy`)
+    └─→ PHP API (Google Cloud Run, https://investtracker-prod-nqmkadep6q-ew.a.run.app/)
+          Moved from one.com (labanos.dk) on 2026-12-19: one.com's bot wall blocks calls from other sites
+          MySQL = Cloud SQL `labanos-mysql`, database `investtracker_prod` (own copy; no longer shared with di)
           All CRUD endpoints for portfolios, holdings, transactions, notes, valuations, watchlists, screener
           `sql.php` — admin SQL proxy for Claude
 ```
@@ -149,7 +149,16 @@ Three independently deployed components:
 
 Everything deploys automatically on push to `master`.
 
-### `deploy-php.yml`
+### `cloud-run.yml` (the live API)
+Push to `master` touching `php/` or `docker/` → builds `docker/Dockerfile` and deploys Cloud Run `investtracker-staging`,
+then `investtracker-prod` (only if staging's smoke test passed). Manual run → one environment. Login to Google Cloud via
+Workload Identity Federation (platform repo `labanos-projects/labanos-platform`); DB password from Secret Manager;
+`%%…%%` placeholders are filled from env when the container starts (`docker/render-config.php`). The DSN uses the Cloud SQL
+unix socket when `DB_HOST` starts with `/`. `CLAUDE_SQL_TOKEN` / `FMP_API_KEY` come from the repo's GitHub secrets.
+`sync.yml` (manual) copies one.com's tables into `investtracker_<staging|prod>` — prod needs confirm "prod" and
+**overwrites the live data**; it was used once for the move. Frontend API base: `API_BASE` in `constants.js`.
+
+### `deploy-php.yml` (legacy: one.com, no longer used by the app)
 Triggered when any tracked `php/*.php` file changes:
 1. Substitutes `%%DB_HOST%%`, `%%DB_NAME%%`, `%%DB_USER%%`, `%%DB_PASS%%`, `%%CLAUDE_SQL_TOKEN%%` from GitHub Secrets
 2. SFTPs the processed files to labanos.dk web root

@@ -175,7 +175,7 @@ export default {
           }), { headers: { 'Content-Type': 'application/json', ...corsHeaders } });
         }
 
-        const saveRes = await fetch('https://labanos.dk/valuations.php', {
+        const saveRes = await fetch('https://investtracker-prod-nqmkadep6q-ew.a.run.app/valuations.php', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': authHeader },
           body: JSON.stringify(result.payload),
@@ -316,7 +316,7 @@ export default {
       // Verify the token BEFORE doing ~30s of work. `startsWith('Bearer ')`
       // accepts any string. Fails OPEN on a network error.
       try {
-        const verify = await fetch('https://labanos.dk/auth.php', {
+        const verify = await fetch('https://investtracker-prod-nqmkadep6q-ew.a.run.app/auth.php', {
           headers: { 'Authorization': authHeader },
         });
         if (verify.status === 401) {
@@ -346,7 +346,7 @@ export default {
 
         let persisted = false, persistStatus = null, persistError = null;
         try {
-          const saveRes = await fetch('https://labanos.dk/screener.php', {
+          const saveRes = await fetch('https://investtracker-prod-nqmkadep6q-ew.a.run.app/screener.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': authHeader },
             body: JSON.stringify(scoreResult),

@@ -2,7 +2,7 @@
 upload_valuation.py — seed all 3 valuation models into the database.
 
 Usage:
-    python upload_valuation.py --token YOUR_API_TOKEN [--portfolio-id 1] [--host https://labanos.dk]
+    python upload_valuation.py --token YOUR_API_TOKEN [--portfolio-id 1] [--host https://investtracker-prod-nqmkadep6q-ew.a.run.app]
 
 The script POSTs structured JSON to /valuations.php for AAPL, NOVO-B, and BRK-B.
 It will upsert (replace) any existing model for each ticker on the model_date.
@@ -19,7 +19,7 @@ import sys
 parser = argparse.ArgumentParser(description="Seed valuation models into investtracker DB")
 parser.add_argument("--token",        required=True,  help="API Bearer token (from user account)")
 parser.add_argument("--portfolio-id", type=int, default=1, help="Portfolio ID to attach models to")
-parser.add_argument("--host",         default="https://labanos.dk", help="Base URL of the API host")
+parser.add_argument("--host",         default="https://investtracker-prod-nqmkadep6q-ew.a.run.app", help="Base URL of the API host")
 args = parser.parse_args()
 
 API_URL    = f"{args.host}/valuations.php"
