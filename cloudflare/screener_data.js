@@ -102,19 +102,25 @@ export async function fxToUsd(ccy, refresh = false) {
 // old CLAUDE.md gotcha. Keep an eye on it — it's undocumented.
 let _crumb = null, _cookie = null, _crumbAt = 0;
 
-export async function yahooCrumb() {
-  if (_crumb && Date.now() - _crumbAt < 30 * 60 * 1000) return { crumb: _crumb, cookie: _cookie };
+// force = drop the cached crumb and shake hands again (after Yahoo refused it).
+// A crumb is a short token; anything else ("Too Many Requests", an HTML page)
+// must not be cached, or every summary call in this isolate fails for 30 min.
+export async function yahooCrumb(force = false) {
+  if (!force && _crumb && Date.now() - _crumbAt < 30 * 60 * 1000) return { crumb: _crumb, cookie: _cookie };
+  _crumb = null;
   const seed = await timeout(fetch('https://fc.yahoo.com', {
     headers: { 'User-Agent': BROWSER_UA }, redirect: 'manual',
   }), 6000).catch(() => null);
   const setCookie = seed?.headers?.get('set-cookie') || '';
-  _cookie = setCookie.split(',').map(c => c.split(';')[0].trim()).filter(Boolean).join('; ');
+  const cookie = setCookie.split(',').map(c => c.split(';')[0].trim()).filter(Boolean).join('; ');
   const res = await timeout(fetch('https://query1.finance.yahoo.com/v1/test/getcrumb', {
-    headers: { 'User-Agent': BROWSER_UA, 'Cookie': _cookie, 'Accept': 'text/plain' },
+    headers: { 'User-Agent': BROWSER_UA, 'Cookie': cookie, 'Accept': 'text/plain' },
   }), 6000);
-  _crumb = (await res.text()).trim();
-  _crumbAt = Date.now();
-  if (!_crumb || _crumb.length > 32) throw new Error('crumb handshake failed');
+  const crumb = (await res.text()).trim();
+  if (!res.ok || !/^[A-Za-z0-9./_-]{6,32}$/.test(crumb)) {
+    throw new Error(`crumb handshake failed (${res.status})`);
+  }
+  _crumb = crumb; _cookie = cookie; _crumbAt = Date.now();
   return { crumb: _crumb, cookie: _cookie };
 }
 
@@ -124,8 +130,8 @@ const YF_MODULES = [
   'majorHoldersBreakdown', 'assetProfile',
 ].join(',');
 
-export async function yahooSummary(symbol, refresh = false) {
-  const { crumb, cookie } = await yahooCrumb();
+async function summaryOnce(symbol, refresh, forceCrumb) {
+  const { crumb, cookie } = await yahooCrumb(forceCrumb);
   const url = `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}` +
               `?modules=${YF_MODULES}&crumb=${encodeURIComponent(crumb)}`;
   // The crumb rotates, so it must not be part of the cache key.
@@ -133,6 +139,16 @@ export async function yahooSummary(symbol, refresh = false) {
     { ttl: TTL.YF_SUMMARY, ms: 10000, refresh, key: `yf-summary:${symbol}` });
   const r = d?.quoteSummary?.result?.[0];
   if (!r) throw new Error('no quoteSummary result');
+  return r;
+}
+
+export async function yahooSummary(symbol, refresh = false) {
+  // One retry with a fresh cookie + crumb: a crumb Yahoo has stopped accepting
+  // (401/403, or a handshake that came back rate-limited) otherwise sinks every
+  // summary — market cap, insiders, margins — until it ages out.
+  let r;
+  try { r = await summaryOnce(symbol, refresh, false); }
+  catch (_) { r = await summaryOnce(symbol, true, true); }
   const raw = v => (v && typeof v === 'object' && 'raw' in v) ? v.raw : (typeof v === 'number' ? v : null);
 
   return {
