@@ -120,8 +120,9 @@ function App() {
     return () => { cancelled = true; setMetaLoading(0); };
   }, [portfolioLoaded, portfolioId]);
 
-  // ── Load portfolio list on mount ──
+  // ── Load portfolio list once logged in (every read needs a login) ──
   useEffect(() => {
+    if (!user) return;
     fetch(PORTFOLIOS_API)
       .then(r => r.ok ? r.json() : [])
       .then(pfs => {
@@ -136,10 +137,11 @@ function App() {
         setPfListLoaded(true);
       })
       .catch(() => setPfListLoaded(true));
-  }, []);
+  }, [user]);
 
-  // ── Load watchlists on mount ──
+  // ── Load watchlists once logged in ──
   useEffect(() => {
+    if (!user) return;
     fetch(WATCHLISTS_API)
       .then(r => r.ok ? r.json() : [])
       .then(wls => {
@@ -151,6 +153,18 @@ function App() {
         }
       })
       .catch(() => {});
+  }, [user]);
+
+  // A 401 from any API call: the session is gone (logged in elsewhere rotates the
+  // token). Start over on the sign-in screen rather than show a half-empty app.
+  useEffect(() => {
+    const onExpired = () => {
+      if (!localStorage.getItem('auth_token')) return;
+      localStorage.removeItem('auth_token');
+      window.location.reload();
+    };
+    window.addEventListener('tracker:auth-expired', onExpired);
+    return () => window.removeEventListener('tracker:auth-expired', onExpired);
   }, []);
 
   const switchWatchlist = useCallback((id) => {
@@ -249,7 +263,8 @@ function App() {
       }).catch(() => {});
     }
     localStorage.removeItem('auth_token');
-    setUser(null);
+    // Reload so nothing of the signed-out user's data stays in memory.
+    window.location.reload();
   }, []);
 
   // ── Transactions from DB ───────────────────────────────────────────────────────
@@ -407,6 +422,21 @@ function App() {
 
   const activePositions = withWeight.filter(p => p.shares > 0);
   const closedPositions = withWeight.filter(p => p.shares === 0);
+
+  // Nothing is readable without a login (since 2026-12-19): until the session is
+  // known, show a blank screen; without one, the sign-in screen (or first-user setup).
+  if (!authChecked) {
+    return <div className="min-h-screen bg-gray-900" />;
+  }
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-gray-900">
+        {setupNeeded
+          ? <SetupModal onComplete={handleSetupComplete} />
+          : <LoginModal required onLogin={handleLogin} onClose={() => {}} />}
+      </div>
+    );
+  }
 
   // The company page renders for any ticker — held or not. A holding is looked
   // up by ticker and passed as `position`; when there is none the page falls

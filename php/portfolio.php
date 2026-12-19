@@ -37,6 +37,9 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS portfolio (
 require_once __DIR__ . '/db_migrate.php';
 run_migrations($pdo);
 
+require_once __DIR__ . '/auth_check.php';
+$user = require_auth($pdo);
+
 // ─── Method override (DELETE/PUT tunnelled via POST) ─────────────────────
 $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'POST' && isset($_GET['_method'])) {
@@ -46,8 +49,7 @@ if ($method === 'POST' && isset($_GET['_method'])) {
 
 // ─── GET — return all portfolio items for a portfolio ────────────────────
 if ($method === 'GET') {
-    $pfId = (int)($_GET['portfolio_id'] ?? 0);
-    if (!$pfId) { http_response_code(400); echo json_encode(['error' => 'portfolio_id required']); exit; }
+    $pfId = require_portfolio($pdo, $user, $_GET['portfolio_id'] ?? 0);
     $stmt = $pdo->prepare(
         "SELECT id, ticker, yh_ticker, company, ccy, sector, country FROM portfolio WHERE portfolio_id = ? ORDER BY created_at ASC"
     );
@@ -61,7 +63,7 @@ if ($method === 'POST' && isset($_GET['batch'])) {
     $items = json_decode(file_get_contents('php://input'), true);
     if (!is_array($items)) { http_response_code(400); echo json_encode(['error' => 'Expected array']); exit; }
     $pfId = (int)($_GET['portfolio_id'] ?? ($items[0]['portfolio_id'] ?? 0));
-    if (!$pfId) { http_response_code(400); echo json_encode(['error' => 'portfolio_id required']); exit; }
+    require_portfolio($pdo, $user, $pfId);
     $stmt = $pdo->prepare(
         "INSERT IGNORE INTO portfolio (portfolio_id, ticker, yh_ticker, company, ccy) VALUES (?,?,?,?,?)"
     );
@@ -89,6 +91,7 @@ if ($method === 'POST') {
     if (!$pfId || !$ticker || !$company) {
         http_response_code(400); echo json_encode(['error' => 'portfolio_id, ticker and company are required']); exit;
     }
+    require_portfolio($pdo, $user, $pfId);
     try {
         $stmt = $pdo->prepare(
             "INSERT INTO portfolio (portfolio_id, ticker, yh_ticker, company, ccy) VALUES (?,?,?,?,?)"
@@ -116,6 +119,7 @@ if ($method === 'PUT') {
     $id   = (int)($_GET['id'] ?? 0);
     $data = json_decode(file_get_contents('php://input'), true);
     if (!$id) { http_response_code(400); echo json_encode(['error' => 'id required']); exit; }
+    require_portfolio_row($pdo, $user, 'portfolio', $id);
 
     $updates = [];
     $params  = [];
@@ -159,6 +163,7 @@ if ($method === 'PUT') {
 // ─── DELETE — remove portfolio entry ─────────────────────────────────────
 if ($method === 'DELETE') {
     $id = (int)($_GET['id'] ?? 0);
+    require_portfolio_row($pdo, $user, 'portfolio', $id);
     $stmt = $pdo->prepare("DELETE FROM portfolio WHERE id=?");
     $stmt->execute([$id]);
     echo json_encode(['ok' => true]);

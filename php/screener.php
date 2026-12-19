@@ -24,6 +24,7 @@ try {
 }
 
 require_once __DIR__ . '/auth_check.php';
+$user = require_auth($pdo); // shared per ticker, but only for logged-in users
 require_once __DIR__ . '/db_migrate.php';
 
 // Schema lives in db_migrate.php (repo convention) — including the v11
@@ -77,7 +78,6 @@ if ($method === 'GET') {
 
 // ── POST — upsert (called from Cloudflare Worker after scoring) ─────────────────
 if ($method === 'POST') {
-    require_auth($pdo);
     $data = json_decode(file_get_contents('php://input'), true);
     if (!$data || !isset($data['ticker'])) {
         http_response_code(400);
@@ -144,7 +144,6 @@ if ($method === 'POST') {
 
 // ── DELETE ────────────────────────────────────────────────────────────────
 if ($method === 'DELETE') {
-    require_auth($pdo);
     $ticker = strtoupper(trim($_GET['ticker'] ?? ''));
     if (!$ticker) { http_response_code(400); echo json_encode(['error' => 'ticker required']); exit; }
     $pdo->prepare("DELETE FROM screener_results WHERE ticker = ?")->execute([$ticker]);

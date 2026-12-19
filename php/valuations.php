@@ -24,6 +24,7 @@ try {
 }
 
 require_once __DIR__ . '/auth_check.php';
+$user = require_auth($pdo); // shared per ticker, but only for logged-in users
 
 // ── Schema bootstrap (idempotent) ─────────────────────────────────────────────
 
@@ -190,7 +191,6 @@ if ($method === 'GET') {
 
 // ── POST — upsert full model (model + actuals + scenarios + history) ───────────
 if ($method === 'POST') {
-    require_auth($pdo);
 
     $data = json_decode(file_get_contents('php://input'), true);
     if (!$data) { http_response_code(400); echo json_encode(['error' => 'Invalid JSON']); exit; }
@@ -308,7 +308,6 @@ if ($method === 'POST') {
 
 // ── DELETE — remove model and all child records ───────────────────────────────
 if ($method === 'DELETE') {
-    require_auth($pdo);
 
     $id = (int)($_GET['id'] ?? 0);
     if (!$id) { http_response_code(400); echo json_encode(['error' => 'id required']); exit; }

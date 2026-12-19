@@ -5,7 +5,7 @@
 
 ## PHP backend (https://labanos.dk/)
 
-All endpoints return JSON. Write operations require `Authorization: Bearer <user-token>`.
+All endpoints return JSON. Every endpoint except `auth.php` and `meta.php` requires `Authorization: Bearer <user-token>`, reads included, and only returns or changes the user's own portfolios, watchlists, holdings, transactions and notes (someone else's id → 404).
 
 | File | Method | Path / Query | Description |
 |---|---|---|---|

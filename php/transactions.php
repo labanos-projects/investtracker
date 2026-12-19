@@ -76,6 +76,7 @@ $body   = json_decode(file_get_contents('php://input'), true) ?: [];
 
 // ─── Auth ───────────────────────────────────────────────────────────────────
 require_once __DIR__ . '/auth_check.php';
+$user = require_auth($pdo);
 
 switch ($method) {
 
@@ -83,6 +84,7 @@ switch ($method) {
     // ── GET /transactions.php?ticker=X  → by ticker
     case 'GET':
         $pfId = (int)($_GET['portfolio_id'] ?? 0);
+        if ($pfId) require_portfolio($pdo, $user, $pfId);
         if ($ticker && $pfId) {
             $stmt = $pdo->prepare("
                 SELECT id, ticker, DATE_FORMAT(date,'%Y-%m-%d') AS date,
@@ -100,13 +102,15 @@ switch ($method) {
             ");
             $stmt->execute([$pfId]);
         } else {
-            // Fallback: return all (used during seed check before portfolio_id is known)
-            $stmt = $pdo->query("
-                SELECT id, ticker, DATE_FORMAT(date,'%Y-%m-%d') AS date,
-                       type, shares, price, fees, note
-                FROM transactions
-                ORDER BY ticker, date ASC, id ASC
+            // No portfolio given: all of the user's own transactions
+            $stmt = $pdo->prepare("
+                SELECT t.id, t.ticker, DATE_FORMAT(t.date,'%Y-%m-%d') AS date,
+                       t.type, t.shares, t.price, t.fees, t.note
+                FROM transactions t JOIN portfolios p ON p.id = t.portfolio_id
+                WHERE p.user_id = ?
+                ORDER BY t.ticker, t.date ASC, t.id ASC
             ");
+            $stmt->execute([$user['id']]);
         }
         echo json_encode(array_map('castRow', $stmt->fetchAll(PDO::FETCH_ASSOC)));
         break;
@@ -114,7 +118,6 @@ switch ($method) {
     // ── POST /transactions.php            → single transaction
     // ── POST /transactions.php?batch=1   → array of transactions (seed/import)
     case 'POST':
-        require_auth($pdo);
         if ($batch) {
             // Bulk insert — used for one-time migration from hardcoded data
             if (!is_array($body) || count($body) === 0) {
@@ -130,6 +133,7 @@ switch ($method) {
             foreach ($body as $t) {
                 $pfId = (int)($t['portfolio_id'] ?? $defaultPfId);
                 if (!$pfId) continue; // skip rows without portfolio_id
+                require_portfolio($pdo, $user, $pfId);
                 $stmt->execute([
                     $pfId,
                     trim($t['ticker'] ?? ''),
@@ -160,6 +164,7 @@ switch ($method) {
                 echo json_encode(['error' => 'portfolio_id, ticker, date, type, shares and price are required']);
                 exit;
             }
+            require_portfolio($pdo, $user, $pfId);
             $stmt = $pdo->prepare("
                 INSERT INTO transactions (portfolio_id, ticker, date, type, shares, price, fees, note)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -173,8 +178,8 @@ switch ($method) {
 
     // ── PUT /transactions.php?id=5  body: {date,type,shares,price,fees,note}
     case 'PUT':
-        require_auth($pdo);
         if (!$id) { http_response_code(400); echo json_encode(['error'=>'id required']); exit; }
+        require_portfolio_row($pdo, $user, 'transactions', $id);
         $d = trim($body['date']   ?? '');
         $y = trim($body['type']   ?? '');
         $s = (float)($body['shares'] ?? 0);
@@ -194,18 +199,19 @@ switch ($method) {
     // ── DELETE /transactions.php?id=5
     // ── DELETE /transactions.php?ticker=X  → delete ALL transactions for a ticker
     case 'DELETE':
-        require_auth($pdo);
         if ($ticker) {
             $pfId = (int)($_GET['portfolio_id'] ?? 0);
             if ($pfId) {
+                require_portfolio($pdo, $user, $pfId);
                 $stmt = $pdo->prepare("DELETE FROM transactions WHERE ticker=? AND portfolio_id=?");
                 $stmt->execute([$ticker, $pfId]);
             } else {
-                $stmt = $pdo->prepare("DELETE FROM transactions WHERE ticker=?");
-                $stmt->execute([$ticker]);
+                $stmt = $pdo->prepare("DELETE t FROM transactions t JOIN portfolios p ON p.id = t.portfolio_id WHERE t.ticker=? AND p.user_id=?");
+                $stmt->execute([$ticker, $user['id']]);
             }
             echo json_encode(['deleted' => $stmt->rowCount()]);
         } elseif ($id) {
+            require_portfolio_row($pdo, $user, 'transactions', $id);
             $pdo->prepare("DELETE FROM transactions WHERE id=?")->execute([$id]);
             echo json_encode(['success' => true]);
         } else {

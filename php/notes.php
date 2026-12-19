@@ -64,6 +64,7 @@ $body   = json_decode(file_get_contents('php://input'), true) ?: [];
 
 // ─── Auth ───────────────────────────────────────────────────────────────────
 require_once __DIR__ . '/auth_check.php';
+$user = require_auth($pdo);
 
 switch ($method) {
 
@@ -82,16 +83,18 @@ switch ($method) {
             $stmt = $pdo->prepare("
                 SELECT id, ticker, portfolio_id, DATE_FORMAT(date,'%Y-%m-%d') AS date, text
                 FROM investment_notes
-                WHERE ticker = ?
+                WHERE ticker = ? AND user_id = ?
                 ORDER BY date DESC, id DESC
             ");
-            $stmt->execute([$ticker]);
+            $stmt->execute([$ticker, $user['id']]);
         } else {
-            $stmt = $pdo->query("
+            $stmt = $pdo->prepare("
                 SELECT id, ticker, portfolio_id, DATE_FORMAT(date,'%Y-%m-%d') AS date, text
                 FROM investment_notes
+                WHERE user_id = ?
                 ORDER BY date DESC, id DESC
             ");
+            $stmt->execute([$user['id']]);
         }
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as &$r) { $r['id'] = (int)$r['id']; $r['portfolio_id'] = (int)$r['portfolio_id']; }
@@ -100,7 +103,6 @@ switch ($method) {
 
     // ── POST /notes.php  body: {ticker, date, text} ─────────────────────────
     case 'POST':
-        require_auth($pdo);
         $pfId = (int)($body['portfolio_id'] ?? ($_GET['portfolio_id'] ?? 0));
         $t    = trim($body['ticker'] ?? '');
         $date = trim($body['date']   ?? '');
@@ -114,8 +116,9 @@ switch ($method) {
             exit;
         }
 
-        $stmt = $pdo->prepare("INSERT INTO investment_notes (portfolio_id, ticker, date, text) VALUES (?, ?, ?, ?)");
-        $stmt->execute([$pfId, $t, $date, $text]);
+        if ($pfId) require_portfolio($pdo, $user, $pfId);
+        $stmt = $pdo->prepare("INSERT INTO investment_notes (user_id, portfolio_id, ticker, date, text) VALUES (?, ?, ?, ?, ?)");
+        $stmt->execute([$user['id'], $pfId, $t, $date, $text]);
         $newId = (int)$pdo->lastInsertId();
 
         http_response_code(201);
@@ -124,7 +127,6 @@ switch ($method) {
 
     // ── PUT /notes.php?id=5  body: {date, text} ─────────────────────────────
     case 'PUT':
-        require_auth($pdo);
         if (!$id) { http_response_code(400); echo json_encode(['error' => 'id required']); exit; }
 
         $date = trim($body['date'] ?? '');
@@ -136,18 +138,23 @@ switch ($method) {
             exit;
         }
 
-        $stmt = $pdo->prepare("UPDATE investment_notes SET date = ?, text = ? WHERE id = ?");
-        $stmt->execute([$date, $text, $id]);
+        $stmt = $pdo->prepare("UPDATE investment_notes SET date = ?, text = ? WHERE id = ? AND user_id = ?");
+        $stmt->execute([$date, $text, $id, $user['id']]);
+        if (!$stmt->rowCount()) {
+            $own = $pdo->prepare("SELECT 1 FROM investment_notes WHERE id = ? AND user_id = ?");
+            $own->execute([$id, $user['id']]);
+            if (!$own->fetchColumn()) deny_not_found();
+        }
         echo json_encode(['success' => true]);
         break;
 
     // ── DELETE /notes.php?id=5 ───────────────────────────────────────────────
     case 'DELETE':
-        require_auth($pdo);
         if (!$id) { http_response_code(400); echo json_encode(['error' => 'id required']); exit; }
 
-        $stmt = $pdo->prepare("DELETE FROM investment_notes WHERE id = ?");
-        $stmt->execute([$id]);
+        $stmt = $pdo->prepare("DELETE FROM investment_notes WHERE id = ? AND user_id = ?");
+        $stmt->execute([$id, $user['id']]);
+        if (!$stmt->rowCount()) deny_not_found();
         echo json_encode(['success' => true]);
         break;
 
