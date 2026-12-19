@@ -14,6 +14,7 @@ const VALUATIONS_API      = API_BASE + 'valuations.php';
 const WATCHLISTS_API      = API_BASE + 'watchlists.php';
 const WATCHLIST_ITEMS_API = API_BASE + 'watchlist_items.php';
 const SCREENER_API        = API_BASE + 'screener.php';
+const QUOTES_API          = API_BASE + 'quotes.php';
 const WORKER_URL          = 'https://yf-proxy.labanos.workers.dev/';
 
 // Returns fetch headers including auth token if logged in
@@ -59,9 +60,16 @@ const normalizePfRow = (row) => {
   };
 };
 
+// Last resort only: used for a currency that neither the live source nor the
+// stored quotes (quotes.php) have ever had. Normally FX comes live from the Worker
+// (<CCY>DKK=X) and, when that fails, from the last stored rate with its date.
 const CACHED_FX = { USD: 6.32546, EUR: 7.471825, CAD: 4.6206, DKK: 1.0 };
-// ↑ Update CACHED_AS_OF whenever you refresh the cached prices/FX above
-const CACHED_AS_OF = new Date('2026-02-26T17:00:00');
+
+// The FX pairs a set of currencies needs, all quoted against DKK (<CCY>DKK=X).
+const fxSymbolsFor = (ccys) =>
+  [...new Set(ccys.filter(Boolean).map(c => c.toUpperCase()))]
+    .filter(c => c !== 'DKK')
+    .map(c => `${c}DKK=X`);
 
 // ─── Formatters ──────────────────────────────────────────────────────────────────
 const n = (v, d=0) => isNaN(v)||v==null ? '–' : Math.abs(v).toLocaleString('da-DK', {minimumFractionDigits:d, maximumFractionDigits:d});

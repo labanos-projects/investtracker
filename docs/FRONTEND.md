@@ -67,7 +67,7 @@ Normalize: `t < 1e12 ? t * 1000 : t`. Both `StockChart` and `PortfolioChart` app
 
 ### FX conversion
 
-Portfolio FX rates are applied client-side: `fxToBase = fx[stockCcy] / fx[baseCcy]`, with rates hardcoded as `CACHED_FX` in `index.html` (tracked in GitHub Issues as a future improvement). The **screener** does not use `CACHED_FX` — it fetches live ECB rates from Frankfurter server-side, because market-cap thresholds are in USD and Novo reports in DKK.
+Portfolio FX rates are applied client-side: `fxToBase = fx[stockCcy] / fx[baseCcy]`. Since 2026-12-19 `fetchPrices()` asks the Worker for a `<CCY>DKK=X` pair for every holding currency plus the display currency (`fxSymbolsFor()` in constants.js), alongside the stocks, in one `?symbols=` call. Every live answer is stored in `quotes.php`; any symbol the Worker doesn't answer comes from there with its real quote time (amber, "Stored prices"). `CACHED_FX` is only a last resort for a currency never seen before. There is no other price source: the direct Yahoo call, corsproxy.io and the Google Sheet are gone. The **screener** does not use `CACHED_FX` — it fetches live ECB rates from Frankfurter server-side, because market-cap thresholds are in USD and Novo reports in DKK.
 
 ### The valuation projection maths is mirrored server-side
 

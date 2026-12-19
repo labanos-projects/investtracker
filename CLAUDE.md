@@ -134,6 +134,7 @@ Three independently deployed components:
 │   ├── watchlists.php      # Watchlist CRUD (named lists, no transactions)
 │   ├── watchlist_items.php # Watchlist item CRUD (ticker, target_price, note)
 │   ├── screener.php        # Screener result CRUD
+│   ├── quotes.php          # Last known quote per symbol (fallback when the Worker fails)
 │   └── sql.php             # Admin SQL proxy for Claude (Bearer-auth, blocks DDL)
 │
 └── .github/

@@ -55,6 +55,10 @@
 //       ?model= (allowlisted), ?onepass=1 (screener) and ?dry=1. Any of them
 //       makes the run a trial that is returned but never saved, so models can
 //       be compared on live data without overwriting stored results.
+// v27 – the Google Sheet fallback (v24) is gone (2026-12-19). It needed every
+//       symbol typed into the sheet by hand and only ever won during a Yahoo
+//       outage; the app now shows the last stored quote with its real date
+//       instead (php/quotes.php). ?symbols= is Yahoo-only again.
 // v26 – ?index_movers=SP500|NDX|DJI|OMXC25 : constituents ranked by their
 //       contribution to the index move (weight × return), not by raw % change.
 //       See markets.js.
@@ -71,12 +75,6 @@ const QUOTE_CACHE_TTL = 60;
 // Minute-bucketed cache buster. Kept as hygiene — it is correct, it just was
 // never the problem. See v21.
 const bust = () => `&_cb=${Math.floor(Date.now() / 60000)}`;
-
-// How much newer the sheet must be before it displaces Yahoo. Generous on
-// purpose: Google's feed is 15 minutes delayed on AMS/ETR/TSE and the sheet's
-// own refresh trigger adds up to five more, so a smaller margin would have the
-// two sources trading places all day for no benefit.
-const FRESHER_BY_SECONDS = 900;
 
 // ── Comparison mode (both AI endpoints) ──────────────────────────────────────
 // ?model=<allowlisted> picks the Gemini model, ?onepass=1 the screener's
@@ -416,32 +414,13 @@ export default {
       return await fetchWithTimeout(baseUrl, { headers: yfHeaders }, ms).catch(() => null);
     };
 
-    // One request returns every symbol the sheet knows about. Failure is
-    // non-fatal by design: no sheet simply means Yahoo-only, which is what
-    // this endpoint did for its first twenty-three versions.
-    const fetchSheet = async () => {
-      if (!env.GSHEET_URL) return null;
-      try {
-        const res = await fetchWithTimeout(env.GSHEET_URL, {}, 8000);
-        if (!res || !res.ok) return null;
-        const data = await res.json();
-        const rows = data?.quoteResponse?.result || [];
-        const map = new Map();
-        rows.forEach(r => { if (r && r.symbol) map.set(String(r.symbol).toUpperCase(), r); });
-        return map.size ? map : null;
-      } catch { return null; }
-    };
-
     const fmtDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Copenhagen' });
     const todayCph = fmtDate.format(new Date());
-    const isTodayCph = (epochSec) =>
-      !!epochSec && fmtDate.format(new Date(epochSec * 1000)) === todayCph;
 
     // One chart request per symbol. This used to sit behind a v7 batch call;
     // since v22 it is the only Yahoo path, because the batch endpoint returns
     // 401 everywhere.
-    const [yahooSettled, sheet] = await Promise.all([
-      Promise.all(symbols.map(async symbol => {
+    const yahooSettled = await Promise.all(symbols.map(async symbol => {
         try {
           const yfUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=5m&range=5d`;
           const res  = await fetchYf(yfUrl, 6000);
@@ -473,81 +452,13 @@ export default {
             source: 'yahoo',
           };
         } catch { return null; }
-      })),
-      fetchSheet(),
-    ]);
+      }));
 
-    const yahooRows = yahooSettled.filter(Boolean);
-    const result = sheet ? mergeWithSheet(yahooRows, sheet, symbols, isTodayCph) : yahooRows;
+    const result = yahooSettled.filter(Boolean);
 
     return new Response(JSON.stringify({ quoteResponse: { result, error: null } }), { headers: { 'Content-Type': 'application/json', ...corsHeaders } });
   },
 };
-
-// ── Source selection ────────────────────────────────────────────────────────────────────────────────────
-// Per symbol, whichever source has the newer quote time wins, with Yahoo
-// keeping anything inside FRESHER_BY_SECONDS so it stays primary while healthy.
-//
-// This deliberately avoids asking "is this quote stale?", which has no
-// wall-clock answer — a US quote timestamped yesterday 22:00 is correct at
-// 09:00 CET and broken at 17:00, and telling those apart needs a market
-// calendar with holidays and half-days. Two sources compared against each other
-// need none of that, and the arrangement unwinds itself when Yahoo recovers.
-function mergeWithSheet(yahooRows, sheet, symbols, isTodayCph) {
-  // Currency pairs have no tradetime from Google, so they cannot be compared
-  // individually. Judge the batch on the symbols that CAN be compared, then let
-  // the untimed ones follow that verdict — otherwise FX rates stay frozen while
-  // every equity beside them is fresh, and the portfolio total is wrong in a way
-  // no single row explains.
-  let comparable = 0, sheetNewer = 0;
-  for (const y of yahooRows) {
-    const g = sheet.get(y.symbol.toUpperCase());
-    if (!g || !g.regularMarketTime || !y.regularMarketTime) continue;
-    comparable++;
-    if (g.regularMarketTime > y.regularMarketTime + FRESHER_BY_SECONDS) sheetNewer++;
-  }
-  const yahooUnhealthy = comparable > 0 && sheetNewer * 2 >= comparable;
-
-  const fromSheet = (symbol, g, fallbackTz) => {
-    const price = g.regularMarketPrice;
-    const prev  = g.previousClose;
-    // Same Copenhagen rule the Yahoo path applies: a quote that is not from
-    // today in CET has not moved today, whatever its previous close says.
-    const chg = (isTodayCph(g.regularMarketTime) && prev) ? ((price - prev) / prev) * 100 : 0;
-    return {
-      symbol,
-      regularMarketPrice: price,
-      regularMarketChangePercent: chg,
-      regularMarketTime: g.regularMarketTime ?? null,
-      exchangeTimezoneName: g.exchangeTimeZone ?? fallbackTz ?? null,
-      source: 'gsheet',
-    };
-  };
-
-  const merged = yahooRows.map(y => {
-    const g = sheet.get(y.symbol.toUpperCase());
-    if (!g || g.regularMarketPrice == null) return y;
-
-    const comparableRow = g.regularMarketTime && y.regularMarketTime;
-    const takeSheet = comparableRow
-      ? g.regularMarketTime > y.regularMarketTime + FRESHER_BY_SECONDS
-      : (!y.regularMarketPrice || !y.regularMarketTime || yahooUnhealthy);
-
-    return takeSheet ? fromSheet(y.symbol, g, y.exchangeTimezoneName) : y;
-  });
-
-  // Symbols Yahoo dropped entirely. Before the sheet existed these silently
-  // vanished from the table; now they are simply sourced elsewhere.
-  const seen = new Set(yahooRows.map(r => r.symbol.toUpperCase()));
-  for (const s of symbols) {
-    const key = s.toUpperCase();
-    if (seen.has(key)) continue;
-    const g = sheet.get(key);
-    if (g && g.regularMarketPrice != null) merged.push(fromSheet(s, g, null));
-  }
-
-  return merged;
-}
 
 // ── Chart-derived price and today's change ──────────────────────────────────────────────────────────────
 // Yahoo's regularMarketChangePercent goes stale intraday, so the change is

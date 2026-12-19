@@ -44,6 +44,8 @@ All endpoints return JSON. Every endpoint except `auth.php` and `meta.php` requi
 | `watchlist_items.php` | POST | `?batch=1&watchlist_id=N` | Bulk seed items |
 | `watchlist_items.php` | PUT | `?id=N` | Update fields |
 | `watchlist_items.php` | DELETE | `?id=N` | Remove item |
+| `quotes.php` | GET | `?symbols=A,B,USDDKK=X` | Last stored quote per symbol `{price, chgPct, quoteTime, tz, source, fetchedAt}` |
+| `quotes.php` | POST | `[{symbol, price, chgPct, quoteTime, tz, source}]` | Store live quotes (newer quote time wins) |
 | `screener.php` | GET | | List all screener results |
 | `screener.php` | GET | `?ticker=X` | Full result incl. `score_data` |
 | `screener.php` | POST | | Upsert (called by the Worker after scoring) |
