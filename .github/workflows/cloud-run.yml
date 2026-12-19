@@ -1,0 +1,103 @@
+name: Cloud Run (API)
+
+# The InvestTracker PHP API as a container on Google Cloud Run (platform: labanos-projects/labanos-platform).
+#   push to master touching php/ or docker/ → build + deploy STAGING, then PROD (prod only if staging passed)
+#   manual run → pick staging or prod
+# Login to Google Cloud via Workload Identity Federation as deploy-investtracker@ (no keys).
+
+on:
+  push:
+    branches: [master]
+    paths: ['php/**', 'docker/**', '.github/workflows/cloud-run.yml']
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [staging, prod]
+        default: staging
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cloud-run
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        environment: ${{ fromJSON(github.event_name == 'push' && '["staging","prod"]' || format('["{0}"]', inputs.environment)) }}
+    env:
+      APP: investtracker
+      ENV: ${{ matrix.environment }}
+      PROJECT: ${{ vars.GCP_PROJECT_ID || secrets.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION || secrets.GCP_REGION }}
+      WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER || secrets.GCP_WIF_PROVIDER }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Settings
+        id: s
+        run: |
+          [ -n "$PROJECT" ] && [ -n "$REGION" ] && [ -n "$WIF_PROVIDER" ] || { echo "::error::GCP_PROJECT_ID / GCP_REGION / GCP_WIF_PROVIDER missing (org secrets not shared with this repo?)"; exit 1; }
+          echo "service=$APP-$ENV" >> "$GITHUB_OUTPUT"
+          echo "image=$REGION-docker.pkg.dev/$PROJECT/apps/$APP:${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "sql=$PROJECT:$REGION:labanos-mysql" >> "$GITHUB_OUTPUT"
+          echo "db=${APP}_${ENV}" >> "$GITHUB_OUTPUT"
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: deploy-${{ env.APP }}@${{ env.PROJECT }}.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and push the image
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -f docker/Dockerfile -t "${{ steps.s.outputs.image }}" .
+          docker push "${{ steps.s.outputs.image }}"
+
+      - name: Deploy
+        env:
+          CLAUDE_SQL_TOKEN: ${{ secrets.CLAUDE_SQL_TOKEN }}
+          FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+        run: |
+          S="${{ steps.s.outputs.service }}"
+          umask 077
+          {
+            echo "DB_HOST: \"/cloudsql/${{ steps.s.outputs.sql }}\""
+            echo "DB_NAME: \"${{ steps.s.outputs.db }}\""
+            echo "DB_USER: \"${{ steps.s.outputs.db }}\""
+            for k in CLAUDE_SQL_TOKEN FMP_API_KEY; do
+              v="${!k}"; if [ -n "$v" ]; then printf '%s: "%s"\n' "$k" "$(printf '%s' "$v" | sed 's/\\/\\\\/g; s/"/\\"/g')"; fi
+            done
+          } > "$RUNNER_TEMP/env.yaml"
+          gcloud run deploy "$S" \
+            --image "${{ steps.s.outputs.image }}" \
+            --region "$REGION" \
+            --service-account "run-$APP-$ENV@$PROJECT.iam.gserviceaccount.com" \
+            --add-cloudsql-instances "${{ steps.s.outputs.sql }}" \
+            --env-vars-file "$RUNNER_TEMP/env.yaml" \
+            --set-secrets "DB_PASS=$APP-$ENV-db-password:latest" \
+            --allow-unauthenticated \
+            --min-instances 0 --max-instances 3 --cpu 1 --memory 512Mi --timeout 120 \
+            --quiet
+          rm -f "$RUNNER_TEMP/env.yaml"
+          echo "URL=$(gcloud run services describe "$S" --region "$REGION" --format='value(status.url)')" >> "$GITHUB_ENV"
+
+      - name: Smoke test (auth.php without a token must answer 401)
+        run: |
+          for i in 1 2 3 4 5; do
+            code=$(curl -s -o /tmp/body -w '%{http_code}' "$URL/auth.php" || true)
+            [ "$code" = 401 ] && break
+            sleep 5
+          done
+          echo "auth.php → $code: $(head -c 200 /tmp/body)"
+          [ "$code" = 401 ] || { echo "::error::Expected 401 from auth.php, got $code"; exit 1; }
+          echo "::notice::InvestTracker $ENV API is up at $URL/"
