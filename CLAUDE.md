@@ -147,7 +147,7 @@ Three independently deployed components:
 │
 └── .github/
     ├── workflows/
-    │   ├── deploy-php.yml      # Auto-deploy PHP to labanos.dk on push
+    │   ├── retire-onecom.yml   # Manual: take the old copy off labanos.dk's root (list/retire/restore)
     │   └── deploy-worker.yml   # Auto-deploy Cloudflare Worker on push
     └── ISSUE_TEMPLATE/
         ├── bug_report.md
@@ -167,10 +167,11 @@ unix socket when `DB_HOST` starts with `/`. `CLAUDE_SQL_TOKEN` / `FMP_API_KEY` c
 `sync.yml` (manual) copies one.com's tables into `investtracker_<staging|prod>` — prod needs confirm "prod" and
 **overwrites the live data**; it was used once for the move. Frontend API base: `API_BASE` in `constants.js`.
 
-### `deploy-php.yml` (legacy: one.com, manual runs only)
-No longer triggered by pushes. When run:
-1. Substitutes `%%DB_HOST%%`, `%%DB_NAME%%`, `%%DB_USER%%`, `%%DB_PASS%%`, `%%CLAUDE_SQL_TOKEN%%` from GitHub Secrets
-2. SFTPs the processed files to labanos.dk web root
+### `retire-onecom.yml` (one.com cleanup, manual)
+Replaces the old one.com PHP deploy, which was removed so it can't put the old API back. `list` shows which old tracker
+files are on the root of labanos.dk; `retire` moves them to `~/tracker-root-backups/` on one.com (outside the web root) and
+leaves an empty page; `restore` puts the newest backup back. `labanos.dk/cellar/` (Cellar's live frontend), `di/` and
+`.well-known/` live next to them and are never touched. After `retire`, `sync.yml` can't export (it reads `auth.php` there).
 
 ### `deploy-worker.yml`
 Triggered on **any change under `cloudflare/**`**:
@@ -198,15 +199,11 @@ it up.
 
 | Secret | Used by |
 |---|---|
-| `DB_HOST` | legacy one.com PHP deploy (`DB_*` four) |
-| `DB_NAME` | PHP deploy |
-| `DB_USER` | PHP deploy |
-| `DB_PASS` | PHP deploy |
-| `SFTP_HOST` | PHP deploy |
-| `SFTP_PORT` | PHP deploy |
-| `SFTP_USER` | PHP deploy |
-| `SFTP_PASS` | PHP deploy |
-| `CLAUDE_SQL_TOKEN` | PHP deploy (the `sql.php` Bearer token) |
+| `SFTP_HOST` | one.com cleanup (`retire-onecom.yml`), `sync.yml` |
+| `SFTP_PORT` | one.com cleanup (`retire-onecom.yml`), `sync.yml` |
+| `SFTP_USER` | one.com cleanup (`retire-onecom.yml`), `sync.yml` |
+| `SFTP_PASS` | one.com cleanup (`retire-onecom.yml`), `sync.yml` |
+| `CLAUDE_SQL_TOKEN` | Cloud Run deploy (the `sql.php` Bearer token) |
 | `CLOUDFLARE_API_TOKEN` | Worker deploy |
 | `GEMINI_API_KEY` | Worker runtime |
 | `FMP_API_KEY` | Worker runtime |
