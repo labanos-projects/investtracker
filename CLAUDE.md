@@ -170,7 +170,8 @@ unix socket when `DB_HOST` starts with `/`. `CLAUDE_SQL_TOKEN` / `FMP_API_KEY` c
 ### `retire-onecom.yml` (one.com cleanup, manual)
 Replaces the old one.com PHP deploy, which was removed so it can't put the old API back. `list` shows which old tracker
 files are on the root of labanos.dk; `retire` moves them to `~/tracker-root-backups/` on one.com (outside the web root) and
-leaves an empty page; `restore` puts the newest backup back. `labanos.dk/cellar/` (Cellar's live frontend), `di/` and
+leaves an empty page; `restore` puts the newest backup back. `files: fitness` does the
+same for Fitness Buddy's old backend (backup in `~/fitness-root-backups/`). `labanos.dk/cellar/` (Cellar's live frontend), `di/` and
 `.well-known/` live next to them and are never touched. After `retire`, `sync.yml` can't export (it reads `auth.php` there).
 
 ### `deploy-worker.yml`
