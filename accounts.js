@@ -68,7 +68,8 @@ const AccCard = ({ title, subtitle, children, onClose }) => { useScrollLock(); r
 ); };
 
 function SignInScreen({ onLogin }) {
-  const [mode,     setMode]     = useState('login');   // login | signup | forgot | sent
+  const [mode,     setMode]     = useState(        // login | signup | forgot | sent
+    window.location.hash === '#/signup' ? 'signup' : 'login');   // linked from labanos.dk
   const [sentText, setSentText] = useState('');
   const [name,     setName]     = useState('');
   const [email,    setEmail]    = useState('');

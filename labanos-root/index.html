@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- deploy.sh only ever replaces an index.html that is empty or carries this mark. -->
+<meta name="generator" content="labanos-root">
+<title>labanos.dk</title>
+<meta name="description" content="Four projects by Peter: Cellar, InvestTracker, Health Buddy and Damsgaard Invitational.">
+<link rel="canonical" href="https://labanos.dk/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23E4E7E2' d='M0 0h16v16H0z'/%3E%3Cpath fill='%23111827' d='M16 0h16v16H16z'/%3E%3Cpath fill='%232B7353' d='M0 16h16v16H0z'/%3E%3Cpath fill='%23d0021b' d='M16 16h16v16H16z'/%3E%3C/svg%3E">
+<style>
+@font-face {
+  font-family: 'Familjen Grotesk'; font-weight: 400 700; font-display: swap;
+  src: url('collection-assets/familjen-grotesk.woff2') format('woff2');
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  font: 400 1.125rem/1.45 'Familjen Grotesk', system-ui, sans-serif;
+  background: #fff; color: #1E2326;
+  min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+}
+header {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1.5rem;
+  padding: 1.25rem clamp(1.25rem, 4vw, 3.5rem);
+}
+h1 { font-size: 1.375rem; font-weight: 700; letter-spacing: -.01em; }
+
+/* Each project is a field in its own app's colours, with its own icon drawn large. */
+main { flex: 1; display: grid; grid-template-columns: 1fr; }
+section {
+  --fg: #1E2326; --bg: #E4E7E2; --btn: var(--fg); --btn-fg: var(--bg);
+  position: relative; overflow: hidden; background: var(--bg); color: var(--fg);
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(6.5rem, 30%, 15rem);
+  gap: 1rem; align-items: end;
+  padding: clamp(1.75rem, 4vw, 3rem) clamp(1.25rem, 4vw, 3.5rem);
+  min-height: 19rem;
+}
+.cellar { --btn: #7A1F2B; --btn-fg: #fff; }
+.tracker { --bg: #111827; --fg: #F3F5F8; --btn: #34D399; --btn-fg: #0B1220; }
+.health { --bg: #2B7353; --fg: #fff; --btn: #F6F7F4; --btn-fg: #1C4B36; }
+.di { --bg: #fff; --fg: #0B0B0C; }
+h2 { font-size: clamp(2.125rem, 4.6vw, 3.5rem); line-height: 1; font-weight: 700; letter-spacing: -.03em; margin-bottom: .75rem; text-wrap: balance; }
+section p { max-width: 34ch; text-wrap: pretty; }
+.state { margin-top: 1.25rem; font-weight: 600; }
+.art { align-self: center; justify-self: end; width: 100%; height: clamp(9rem, 24vw, 17rem); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; margin-top: 1.25rem; }
+.btn {
+  display: inline-flex; align-items: center; min-height: 2.875rem; padding: 0 1.125rem;
+  border: 0; border-radius: .5rem; background: var(--btn); color: var(--btn-fg);
+  font: 600 1.0625rem/1.2 'Familjen Grotesk', system-ui, sans-serif; text-decoration: none; cursor: pointer; white-space: nowrap;
+}
+.btn:hover { filter: brightness(1.1); }
+.btn:disabled { opacity: .6; cursor: default; }
+.quiet {
+  display: inline-flex; align-items: center; min-height: 2.875rem; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; cursor: pointer;
+}
+.quiet:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--btn, #1E2326); outline-offset: 3px; border-radius: .25rem; }
+
+form { grid-column: 1 / -1; width: 100%; max-width: 30rem; }
+label { display: block; margin-top: .875rem; font-weight: 600; font-size: 1rem; }
+input, textarea {
+  display: block; width: 100%; margin-top: .25rem; padding: .625rem .75rem;
+  border: 1px solid transparent; border-radius: .5rem; background: #F6F7F4; color: #1C2321;
+  font: 400 1.0625rem/1.4 'Familjen Grotesk', system-ui, sans-serif; resize: vertical;
+}
+.trap { position: absolute; left: -999rem; }
+form small { display: block; margin-top: .75rem; font-size: .9375rem; }
+.error { margin-top: .875rem; padding: .625rem .75rem; border-radius: .5rem; background: #FDECEA; color: #8A1F14; max-width: none; }
+
+@media (min-width: 860px) {
+  main { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>labanos.dk</h1>
+  <p>I’m Peter, and these are my spare-time projects.</p>
+</header>
+<main>
+  <section class="cellar" aria-labelledby="h-cellar">
+    <div>
+      <h2 id="h-cellar">Cellar</h2>
+      <p>Every bottle in the wine cellar: where it lies, what it cost and when to open it.</p>
+      <div class="actions">
+        <a class="btn" href="https://labanos.dk/cellar/app/#/signup">Request access</a>
+        <a class="quiet" href="https://labanos.dk/cellar/app/" aria-label="Log in to Cellar">Log in</a>
+      </div>
+    </div>
+    <svg class="art" viewBox="1.5 1.5 21 21" preserveAspectRatio="xMaxYMid meet" aria-hidden="true"><path d="M8 12C7.4 11 7 10.4 7 9V5.5H5V9C5 10.5 2.5 11 2.5 13V21.5H8V12Z" fill="#5B6670"/><path d="M16 12C16.6 11 17 10.4 17 9V5.5H19V9C19 10.5 21.5 11 21.5 13V21.5H16V12Z" fill="#5B6670"/><path d="M10.5 2.5H13.5V6.5C13.5 8.5 16 9 16 11.5V21.5H8V11.5C8 9 10.5 8.5 10.5 6.5Z" fill="#1E2326" stroke="#E4E7E2" stroke-width=".9" stroke-linejoin="round"/><rect x="10.5" y="2.5" width="3" height="3" fill="#7A1F2B"/><rect x="9.4" y="13.5" width="5.2" height="4" rx=".4" fill="#F6F7F3"/></svg>
+  </section>
+
+  <section class="tracker" aria-labelledby="h-tracker">
+    <div>
+      <h2 id="h-tracker">InvestTracker</h2>
+      <p>A stock portfolio with live prices, watchlists, valuation models and a screener.</p>
+      <div class="actions">
+        <a class="btn" href="https://tracker.labanos.dk/#/signup">Request access</a>
+        <a class="quiet" href="https://tracker.labanos.dk/" aria-label="Log in to InvestTracker">Log in</a>
+      </div>
+    </div>
+    <svg class="art" viewBox="4 6 26 22" preserveAspectRatio="xMaxYMid meet" aria-hidden="true"><g fill="#10B981"><rect x="4" y="18" width="5" height="10" rx="1"/><rect x="11" y="12" width="5" height="16" rx="1"/><rect x="18" y="6" width="5" height="22" rx="1"/><rect x="25" y="10" width="5" height="18" rx="1" fill="#34D399"/></g></svg>
+  </section>
+
+  <section class="health" aria-labelledby="h-health">
+    <div id="health-intro">
+      <h2 id="h-health">Health Buddy</h2>
+      <p>Workouts, sleep, goals and brain games in one phone app. Your health data stays on your phone.</p>
+      <p class="state" id="health-state" tabindex="-1">Not ready yet, but you’re welcome to ask.</p>
+      <div class="actions" id="health-actions">
+        <button class="btn" type="button" id="health-open" aria-expanded="false" aria-controls="health-form">Write to me</button>
+      </div>
+    </div>
+    <svg class="art" viewBox="190 236 644 584" preserveAspectRatio="xMaxYMid meet" aria-hidden="true"><path d="M512 812C470 776 236 612 236 420C236 318 314 244 404 244C456 244 492 270 512 300C532 270 568 244 620 244C710 244 788 318 788 420C788 612 554 776 512 812Z" fill="#F6F7F4"/><polyline points="196,520 392,520 440,436 500,616 560,392 612,520 828,520" fill="none" stroke="#2B7353" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <form id="health-form" hidden>
+      <label>Your name <input name="name" autocomplete="name" maxlength="100" required></label>
+      <label>Your email <input name="email" type="email" autocomplete="email" maxlength="200" required></label>
+      <label>Message (optional) <textarea name="message" rows="3" maxlength="1000"></textarea></label>
+      <div class="trap" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <p class="error" id="health-error" role="alert" hidden></p>
+      <div class="actions">
+        <button class="btn" type="submit">Send</button>
+        <button class="quiet" type="button" id="health-cancel">Cancel</button>
+      </div>
+      <small>This is sent to me as a mail. I only use your address to write back.</small>
+    </form>
+  </section>
+
+  <section class="di" aria-labelledby="h-di">
+    <div>
+      <h2 id="h-di">Damsgaard Invitational</h2>
+      <p>Our yearly golf tournament, red against blue: teams, matches and every result so far.</p>
+      <p class="state">Closed. For the players only.</p>
+    </div>
+    <img class="art" src="collection-assets/golfer.svg" alt="" style="object-fit:contain;object-position:right center">
+  </section>
+</main>
+<script>
+(() => {
+  const API = 'https://investtracker-prod-nqmkadep6q-ew.a.run.app/interest.php';
+  const $ = (id) => document.getElementById(id);
+  const form = $('health-form'), open = $('health-open'), actions = $('health-actions'), err = $('health-error');
+  const send = form.querySelector('[type=submit]');
+  const show = (on) => {
+    form.hidden = !on; actions.hidden = on; open.setAttribute('aria-expanded', on);
+    (on ? form.elements.name : open).focus();
+  };
+  const fail = (msg) => { err.textContent = msg; err.hidden = !msg; };
+
+  open.addEventListener('click', () => show(true));
+  $('health-cancel').addEventListener('click', () => { fail(''); show(false); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    fail(''); send.disabled = true; send.textContent = 'Sending…';
+    try {
+      const res = await fetch(API, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: 'health-buddy', ...Object.fromEntries(new FormData(form)) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return fail(data.error || 'Your message wasn’t sent. Please try again later.');
+      form.hidden = true;
+      $('health-state').textContent = 'Thanks, your message is on its way to me.';
+      $('health-state').focus();
+    } catch {
+      fail('Your message wasn’t sent. Check your connection and try again.');
+    } finally {
+      send.disabled = false; send.textContent = 'Send';
+    }
+  });
+})();
+</script>
+</body>
+</html>

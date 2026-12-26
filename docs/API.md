@@ -5,7 +5,7 @@
 
 ## PHP backend (https://labanos.dk/)
 
-All endpoints return JSON. Every endpoint except `auth.php`, `account.php` and `meta.php` requires `Authorization: Bearer <user-token>`, reads included, and only returns or changes the user's own portfolios, watchlists, holdings, transactions and notes (someone else's id → 404).
+All endpoints return JSON. Every endpoint except `auth.php`, `account.php`, `interest.php` and `meta.php` requires `Authorization: Bearer <user-token>`, reads included, and only returns or changes the user's own portfolios, watchlists, holdings, transactions and notes (someone else's id → 404).
 
 | File | Method | Path / Query | Description |
 |---|---|---|---|
@@ -16,6 +16,7 @@ All endpoints return JSON. Every endpoint except `auth.php`, `account.php` and `
 | `auth.php` | DELETE | (via POST `?_method=DELETE`) | Log out this device |
 | `account.php` | POST | `{action: signup\|confirm\|decide\|forgot\|reset, …}` | Public. Request access, confirm, approve/reject, password reset (see BACKEND.md) |
 | `account.php` | GET | `?action=decision\|reset&t=TOKEN` | Public. Read a mailed link before acting on it |
+| `interest.php` | POST | `{project:'health-buddy', name, email, message?}` | Public. The form on labanos.dk; mails the admin, stores nothing but a rate-limit hash |
 | `me.php` | POST | `{action:'password', current, password}` / `{action:'delete', password}` | Change password / delete account |
 | `tokens.php` | GET / POST / DELETE | `{name}` · `?id=N` · `?app=N` | MCP access tokens (shown once) and connected OAuth apps. App session only |
 | `mcp.php` | POST | JSON-RPC 2.0 (MCP, stateless JSON) | AI assistants. `Bearer tracker_…` (token or OAuth), never an app session |

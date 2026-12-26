@@ -274,6 +274,13 @@ function run_migrations($pdo) {
         used_at     DATETIME NULL,
         KEY idx_tt_ref (purpose, ref_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // 16. interest_log — rate limit for interest.php; no names, mails or messages, rows live a day.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS interest_log (
+        id          INT AUTO_INCREMENT PRIMARY KEY,
+        sender      CHAR(64) NOT NULL COMMENT 'keyed hash of the IP address',
+        created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_il_sender (sender, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     // First run only: everyone who could log in before keeps access — a users row with a
     // real password hash (Cellar-only rows copied over have '!cellar-only' and stay out) —
     // and the admin address becomes admin. Never runs again once a member exists.
