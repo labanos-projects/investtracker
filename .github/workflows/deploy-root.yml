@@ -1,0 +1,42 @@
+name: Deploy the collection page (labanos.dk)
+
+# labanos-root/ → the root of labanos.dk on one.com. See tools/onecom/deploy-root.sh for what it may touch.
+on:
+  push:
+    branches: [master]
+    paths: ['labanos-root/**', 'tools/onecom/deploy-root.sh', '.github/workflows/deploy-root.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retire-onecom   # shared with retire-onecom.yml: both write index.html there
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Copy to one.com over SSH
+        env:
+          SSHPASS: ${{ secrets.SFTP_PASS }}
+          SSH_USER: ${{ secrets.SFTP_USER }}
+          SSH_HOST: ${{ secrets.SFTP_HOST }}
+          SSH_PORT: ${{ secrets.SFTP_PORT }}
+        run: |
+          sudo apt-get install -y -qq sshpass >/dev/null
+          {
+            echo "PAGE_TGZ_B64='$(tar czf - -C labanos-root index.html collection-assets | base64 -w0)'"
+            cat tools/onecom/deploy-root.sh
+          } > "$RUNNER_TEMP/run.sh"
+          # Retry only when SSH itself failed (255: the route to one.com sometimes drops), not when the script stopped.
+          for n in 1 2 3; do
+            rc=0
+            sshpass -e ssh -4 -o BatchMode=no -o ConnectTimeout=30 -o StrictHostKeyChecking=no \
+              -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+              "bash -s" < "$RUNNER_TEMP/run.sh" || rc=$?
+            [ "$rc" = 255 ] || exit "$rc"
+            echo "::warning::SSH attempt $n failed"; sleep 20
+          done
+          exit 1

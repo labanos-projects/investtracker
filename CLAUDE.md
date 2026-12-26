@@ -105,6 +105,7 @@ Three independently deployed components:
 │                           # InsightsPanel that would collide with insights.js
 │                           # if anything ever loaded both. Delete on sight.
 ├── CNAME                   # tracker.labanos.dk
+├── labanos-root/           # Collection page served at https://labanos.dk/ (deploy-root.yml)
 ├── upload_valuation.py     # CLI script to seed valuation models into the DB
 │
 ├── cloudflare/
@@ -123,6 +124,7 @@ Three independently deployed components:
 ├── php/
 │   ├── auth.php            # Login / logout / verify session / first-user setup
 │   ├── account.php         # Request access, approve, forgot/reset password (mailed links)
+│   ├── interest.php        # Public: the Health Buddy form on labanos.dk → mail to the admin
 │   ├── me.php              # Change password, delete account
 │   ├── lib.php             # Bootstrap for the newer endpoints (DB, migrations, auth, fail/out)
 │   ├── mcp.php, mcp_lib.php # MCP server for AI assistants + its tools
@@ -172,6 +174,11 @@ Replaces the old one.com PHP deploy, which was removed so it can't put the old A
 files are on the root of labanos.dk; `retire` moves them to `~/tracker-root-backups/` on one.com (outside the web root) and
 leaves an empty page; `restore` puts the newest backup back. `labanos.dk/cellar/` (Cellar's live frontend), `di/` and
 `.well-known/` live next to them and are never touched. After `retire`, `sync.yml` can't export (it reads `auth.php` there).
+
+### `deploy-root.yml` (the collection page on labanos.dk)
+Push to `master` touching `labanos-root/` → `tools/onecom/deploy-root.sh` puts `labanos-root/index.html` and
+`collection-assets/` in the root of labanos.dk on one.com. It only replaces an `index.html` that is empty or carries the page's
+own `generator` mark. The page links to `#/signup` in Cellar and here; its Health Buddy form posts to `php/interest.php`.
 
 ### `deploy-worker.yml`
 Triggered on **any change under `cloudflare/**`**:
