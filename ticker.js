@@ -10,7 +10,7 @@
 // from:
 //   position present  → position stats, transactions, remove-holding
 //   screener result   → score block (and an offer to score when absent)
-//   always            → quote header, chart, valuation model, news, notes
+//   always            → quote header, chart, valuation model, Value 3.0, news, notes
 //
 // `position` is the enriched row from App (price, shares, G/L, fx). When it is
 // null the page fetches its own snapshot from the Worker's ?quote= endpoint,
@@ -409,6 +409,11 @@ function TickerPage({
         user={user}
         onRequireLogin={onRequireLogin}
       />
+
+      {/* ── Value 3.0 ── */}
+      {/* yhTicker picks the listing (price and currency); ticker is the key the
+          user's own bucket and assumptions are saved under, as with notes. */}
+      <ValuePanel ticker={ticker} yhTicker={yhTicker} user={user} />
 
       {/* ── News ── */}
       <NewsPanel yhTicker={yhTicker} company={company} />

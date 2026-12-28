@@ -26,6 +26,7 @@ require reading the XBRL parser and vice versa.
 | `php/**`, the schema, auth | [docs/BACKEND.md](docs/BACKEND.md) |
 | `cloudflare/screener_*.js` | [docs/SCREENER.md](docs/SCREENER.md) |
 | `cloudflare/valuation_*.js` | [docs/VALUATION.md](docs/VALUATION.md) |
+| `value.js`, `value_questions.js`, `value_overview.js`, `value_engine.js`, `cloudflare/value_*.js` | [docs/VALUE_VIEW.md](docs/VALUE_VIEW.md) |
 | Anything that fetches fundamentals (EDGAR, Yahoo, Gemini, caching) | [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) |
 | Adding or calling an endpoint | [docs/API.md](docs/API.md) |
 
@@ -88,6 +89,7 @@ Three independently deployed components:
 │   ├── DATA_SOURCES.md     # EDGAR/Yahoo waterfall, XBRL traps, caching, Gemini
 │   ├── SCREENER.md         # Multibagger rubric and scoring
 │   ├── VALUATION.md        # DCF: filed actuals + grounded assumptions
+│   ├── VALUE_VIEW.md       # Value 3.0 view: buckets, three prices, 5% test
 │   └── API.md              # PHP + Worker endpoint reference
 ├── index.html              # React SPA shell — loads every script below, in order
 ├── constants.js            # API URLs, formatters, CACHED_FX, computePosition
@@ -98,6 +100,11 @@ Three independently deployed components:
 ├── chart.js                # StockChart + PortfolioChart React components
 ├── insights.js             # PieChart + InsightsPanel (portfolio allocation)
 ├── valuations.js           # NewsPanel + ValuationPanel (DCF model UI)
+├── value_engine.js         # Value 3.0: buckets and maths (plain JS, no React)
+├── value_questions.js      # Business and Management questions in the Value 3.0 section
+├── value_overview.js       # The Value tab: holdings and watchlists by bucket and yield
+├── value.js                # ValuePanel — the Value 3.0 section on the company page
+├── tests/                  # node --test tests/*.test.mjs
 ├── watchlist.js            # WatchlistView, WatchlistItemRow, WatchlistAddModal
 ├── screener.js             # ScreenerView, ScoreCard, ScoreBreakdown, ScoreBlock
 ├── detail.js               # DEAD — superseded by ticker.js, not loaded by
@@ -118,6 +125,8 @@ Three independently deployed components:
 │   │                       # detection + market reconciliation gate
 │   ├── valuation_model.js  # DCF orchestrator — grounded research, then
 │   │                       # structured assumptions, then sanity flags
+│   ├── value_questions.js  # AI drafts for the Business and Management questions
+│   ├── value_data.js       # Figures for the Value 3.0 view (Yahoo only)
 │   ├── wrangler.toml       # Wrangler config (worker name: yf-proxy)
 │   └── README.md           # Cloudflare Worker endpoint documentation
 │
@@ -143,6 +152,9 @@ Three independently deployed components:
 │   ├── valuations.php      # DCF valuation model CRUD
 │   ├── watchlists.php      # Watchlist CRUD (named lists, no transactions)
 │   ├── watchlist_items.php # Watchlist item CRUD (ticker, target_price, note)
+│   ├── value_views.php     # The user's own choices in the Value 3.0 view
+│   ├── value_questions.php # AI drafts + the user's own Business/Management answers
+│   ├── value_overview.php  # Lists, choices and answers for the Value tab
 │   ├── screener.php        # Screener result CRUD
 │   ├── quotes.php          # Last known quote per symbol (fallback when the Worker fails)
 │   └── sql.php             # Admin SQL proxy for Claude (Bearer-auth, blocks DDL)
@@ -172,7 +184,8 @@ unix socket when `DB_HOST` starts with `/`. `CLAUDE_SQL_TOKEN` / `FMP_API_KEY` c
 ### `retire-onecom.yml` (one.com cleanup, manual)
 Replaces the old one.com PHP deploy, which was removed so it can't put the old API back. `list` shows which old tracker
 files are on the root of labanos.dk; `retire` moves them to `~/tracker-root-backups/` on one.com (outside the web root) and
-leaves an empty page; `restore` puts the newest backup back. `labanos.dk/cellar/` (Cellar's live frontend), `di/` and
+leaves an empty page; `restore` puts the newest backup back. `files: fitness` does the
+same for Fitness Buddy's old backend (backup in `~/fitness-root-backups/`). `labanos.dk/cellar/` (Cellar's live frontend), `di/` and
 `.well-known/` live next to them and are never touched. After `retire`, `sync.yml` can't export (it reads `auth.php` there).
 
 ### `deploy-root.yml` (the collection page on labanos.dk)

@@ -1,4 +1,4 @@
-name: Take the old tracker off labanos.dk (one.com)
+name: Take old files off labanos.dk (one.com)
 
 # Manual. list = only shows which old files are there; retire = moves them to a private backup in the one.com home folder
 # (outside the web root) and leaves an empty page; restore = puts the newest backup back. See tools/onecom/retire-root.sh.
@@ -9,6 +9,11 @@ on:
         type: choice
         options: [list, retire, restore]
         default: list
+      files:
+        description: 'tracker = the old InvestTracker, fitness = the old Fitness Buddy backend'
+        type: choice
+        options: [tracker, fitness]
+        default: tracker
 
 permissions:
   contents: read
@@ -24,6 +29,7 @@ jobs:
       - name: Run on one.com over SSH
         env:
           ACTION: ${{ inputs.action }}
+          FILES: ${{ inputs.files }}
           SSHPASS: ${{ secrets.SFTP_PASS }}
           SSH_USER: ${{ secrets.SFTP_USER }}
           SSH_HOST: ${{ secrets.SFTP_HOST }}
@@ -35,7 +41,7 @@ jobs:
             rc=0
             sshpass -e ssh -4 -o BatchMode=no -o ConnectTimeout=30 -o StrictHostKeyChecking=no \
               -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
-              "bash -s -- $ACTION" < tools/onecom/retire-root.sh || rc=$?
+              "bash -s -- $ACTION $FILES" < tools/onecom/retire-root.sh || rc=$?
             [ "$rc" = 255 ] || exit "$rc"
             echo "::warning::SSH attempt $n failed"; sleep 20
           done

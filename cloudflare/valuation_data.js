@@ -233,7 +233,7 @@ async function fxSpot(pair, refresh) {
  * that as fatal rather than defaulting to 1, which is the bug this exists to
  * fix wearing a different hat.
  */
-async function resolveFx(from, to, refresh) {
+export async function resolveFx(from, to, refresh) {
   if (!from || !to || from === to) return { rate: 1, pair: null };
   const direct = await fxSpot(`${from}${to}=X`, refresh).catch(() => null);
   if (direct && direct > FX_TOLERANCE_MIN && direct < FX_TOLERANCE_MAX) {

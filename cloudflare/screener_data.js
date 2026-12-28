@@ -174,6 +174,7 @@ export async function yahooSummary(symbol, refresh = false) {
     total_debt: raw(r.financialData?.totalDebt),
     total_cash: raw(r.financialData?.totalCash),
     ebitda: raw(r.financialData?.ebitda),
+    total_revenue: raw(r.financialData?.totalRevenue),   // reporting currency, 12 months
     annual_revenue: (r.incomeStatementHistory?.incomeStatementHistory || [])
       .map(s => [parseInt(String(s.endDate?.fmt).slice(0, 4)), raw(s.totalRevenue)])
       .filter(([y, v]) => y && v),
