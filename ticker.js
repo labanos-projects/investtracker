@@ -248,7 +248,41 @@ function TickerPage({
   // ── Add to watchlist / portfolio (un-held tickers) ──────────────────────
   const [showWlModal, setShowWlModal] = useState(false);
   const [showPfModal, setShowPfModal] = useState(false);
-  const [wlAdded,     setWlAdded]     = useState(false);
+
+  // This company's rows on the user's watchlists. null = still looking. Matched
+  // on the listing, not the stripped ticker: SAN.PA (Sanofi) is not SAN (Santander).
+  const [wlItems,      setWlItems]      = useState(null);
+  const [showWlManage, setShowWlManage] = useState(false);
+  const wlIds = (watchlists || []).map(w => w.id).join(',');
+  useEffect(() => {
+    let cancelled = false;
+    setWlItems(null); setShowWlManage(false);
+    const sym = yhTicker.toUpperCase();
+    // A list that can't be read counts as "not on it": the server still refuses a duplicate.
+    Promise.all((watchlists || []).map(w =>
+      fetch(`${WATCHLIST_ITEMS_API}?watchlist_id=${w.id}`).then(r => r.ok ? r.json() : []).catch(() => [])
+    )).then(lists => {
+      if (!cancelled) setWlItems(lists.flat().filter(it => (it.yh_ticker || it.ticker).toUpperCase() === sym));
+    });
+    return () => { cancelled = true; };
+  }, [yhTicker, wlIds]);
+
+  const onLists   = (watchlists || []).filter(w => (wlItems || []).some(it => Number(it.watchlist_id) === Number(w.id)));
+  const missingWl = (watchlists || []).filter(w => !onLists.includes(w));
+  const addToWl   = missingWl.find(w => w.id === watchlistId) || missingWl[0];
+
+  const saveWlItem = async (id, patch) => {
+    if (!await saveWatchlistItem(id, patch)) return false;
+    setWlItems(prev => prev.map(it => it.id === id ? { ...it, ...patch } : it));
+    return true;
+  };
+  const removeWlItem = async (id) => {
+    if (!await removeWatchlistItem(id)) return false;
+    const left = wlItems.filter(it => it.id !== id);
+    setWlItems(left);
+    if (!left.length) setShowWlManage(false);
+    return true;
+  };
 
   const prefill = {
     ticker:   ticker.replace(/\.[A-Z]{1,3}$/, ''),
@@ -342,13 +376,22 @@ function TickerPage({
       {/* ── Not held: add to watchlist / portfolio ── */}
       {!isHolding && user && (
         <div className="mx-4 mb-4 flex gap-2">
-          <button
-            onClick={() => setShowWlModal(true)}
-            disabled={wlAdded || !watchlistId}
-            title={watchlistId ? 'Add to a watchlist' : 'Create a watchlist first'}
-            className="flex-1 text-[12px] font-medium bg-white border border-gray-200 text-gray-700 rounded-lg py-2 hover:border-gray-400 disabled:opacity-40 transition-colors">
-            {wlAdded ? '✓ On watchlist' : '👁 Add to watchlist'}
-          </button>
+          {onLists.length > 0 ? (
+            <button
+              onClick={() => setShowWlManage(true)}
+              title="Edit target and note, or remove"
+              className="flex-1 min-w-0 truncate px-2 text-[12px] font-medium bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg py-2 hover:border-emerald-400 transition-colors">
+              ✓ On {watchlists.length > 1 ? onLists.map(w => w.name).join(', ') : 'watchlist'} · Edit
+            </button>
+          ) : (
+            <button
+              onClick={() => setShowWlModal(true)}
+              disabled={!wlItems || !watchlistId}
+              title={watchlistId ? 'Add to a watchlist' : 'Create a watchlist first'}
+              className="flex-1 text-[12px] font-medium bg-white border border-gray-200 text-gray-700 rounded-lg py-2 hover:border-gray-400 disabled:opacity-40 transition-colors">
+              👁 Add to watchlist
+            </button>
+          )}
           <button
             onClick={() => setShowPfModal(true)}
             className="flex-1 text-[12px] font-medium bg-gray-900 text-white rounded-lg py-2 hover:bg-gray-700 transition-colors">
@@ -359,11 +402,24 @@ function TickerPage({
 
       {showWlModal && (
         <WatchlistAddModal
-          watchlistId={watchlistId}
-          watchlists={watchlists}
+          watchlistId={addToWl?.id}
+          watchlists={missingWl}
           prefill={prefill}
           onClose={() => setShowWlModal(false)}
-          onAdded={(item) => { setWlAdded(true); if (onAddedToWatchlist) onAddedToWatchlist(item); }}
+          onAdded={(item) => { setWlItems(prev => [...(prev || []), item]); if (onAddedToWatchlist) onAddedToWatchlist(item); }}
+        />
+      )}
+      {showWlManage && onLists.length > 0 && (
+        <WatchlistManageModal
+          items={wlItems}
+          watchlists={watchlists}
+          missing={missingWl}
+          onSave={saveWlItem}
+          onDelete={removeWlItem}
+          onAddAnother={() => { setShowWlManage(false); setShowWlModal(true); }}
+          onClose={() => setShowWlManage(false)}
+          user={user}
+          onRequireLogin={onRequireLogin}
         />
       )}
       {showPfModal && (

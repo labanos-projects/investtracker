@@ -5,6 +5,7 @@
 // Provides:
 //   WatchlistView       — the whole watchlist screen (table + add button)
 //   WatchlistAddModal   — search ticker + set target/note
+//   WatchlistManageModal — edit/remove from the ticker page
 //   WatchlistSwitcher   — dropdown when the user has more than one watchlist
 //
 // Wired into App in app.js via the view='watchlist' branch.
@@ -220,13 +221,31 @@ function WatchlistAddModal({ watchlistId, watchlists, prefill, onClose, onAdded 
   );
 }
 
-// ─── WatchlistItemRow ─────────────────────────────────────────────────────
-// The row keeps its inline target/note editor on click — that is the whole
-// point of a watchlist — so opening the company page hangs off the ticker cell
-// and a link in the expanded drawer, rather than stealing the row click.
-function WatchlistItemRow({ item, price, onSave, onDelete, onOpen, user, onRequireLogin }) {
+// ─── Saving and removing an item ──────────────────────────────────────────
+// Shared by the watchlist table and the ticker page. Both resolve to true only
+// when the server accepted the change, so an editor stays open on a failure.
+async function saveWatchlistItem(id, patch) {
+  const res = await fetch(`${WATCHLIST_ITEMS_API}?_method=PUT&id=${id}`, {
+    method: 'POST', headers: authHeaders(), body: JSON.stringify(patch),
+  }).catch(() => null);
+  if (!res?.ok) { alert('Could not save'); return false; }
+  return true;
+}
+
+async function removeWatchlistItem(id) {
+  const res = await fetch(`${WATCHLIST_ITEMS_API}?_method=DELETE&id=${id}`, {
+    method: 'POST', headers: authHeaders(),
+  }).catch(() => null);
+  if (!res?.ok) { alert('Could not remove'); return false; }
+  return true;
+}
+
+// ─── WatchlistItemEditor ──────────────────────────────────────────────────
+// Target price, note and Remove for one item. `onSave(id, patch)` and
+// `onDelete(id)` resolve to true on success; `onClose` runs on Cancel and after
+// a save.
+function WatchlistItemEditor({ item, onSave, onDelete, onClose, user, onRequireLogin }) {
   const { useState } = React;
-  const [expanded, setExpanded] = useState(false);
   const [editTarget, setEditTarget] = useState(item.target_price ?? '');
   const [editNote,   setEditNote]   = useState(item.note ?? '');
   const [saving, setSaving] = useState(false);
@@ -237,20 +256,101 @@ function WatchlistItemRow({ item, price, onSave, onDelete, onOpen, user, onRequi
 
   const handleSave = async () => {
     setSaving(true);
-    await onSave(item.id, {
+    const ok = await onSave(item.id, {
       target_price: editTarget === '' ? null : parseFloat(editTarget),
       note: editNote.trim() === '' ? null : editNote.trim(),
     });
     setSaving(false);
-    setExpanded(false);
+    if (ok) onClose();
   };
 
   const handleDelete = async () => {
     if (!window.confirm(`Remove ${item.ticker} from watchlist?`)) return;
     setSaving(true);
-    await onDelete(item.id);
-    // No setSaving(false) — row is unmounted on success
+    // On success the item, and this editor with it, is gone.
+    if (!await onDelete(item.id)) setSaving(false);
   };
+
+  return (
+    <div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <div className="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Target Price ({item.ccy})</div>
+          <input type="number" step="0.0001" value={editTarget}
+            onChange={e => setEditTarget(e.target.value)}
+            className="w-full text-[12px] border border-gray-200 rounded-md px-2 py-1 outline-none focus:border-blue-300 mono bg-white" />
+        </div>
+        <div>
+          <div className="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Note</div>
+          <textarea rows={2} value={editNote}
+            onChange={e => setEditNote(e.target.value)}
+            placeholder="Short thesis…"
+            className="w-full text-[12px] border border-gray-200 rounded-md px-2 py-1 outline-none focus:border-blue-300 resize-none bg-white" />
+        </div>
+      </div>
+      <div className="flex items-center justify-between mt-2">
+        <button onClick={() => { user ? handleDelete() : onRequireLogin(handleDelete); }}
+          disabled={saving}
+          className="text-[11px] text-red-400 hover:text-red-600 px-2 py-1 rounded-md hover:bg-red-50 transition-colors">
+          Remove
+        </button>
+        <div className="flex gap-2">
+          <button onClick={onClose}
+            className="text-[12px] text-gray-400 hover:text-gray-600 px-3 py-1 rounded-lg hover:bg-gray-100 transition-colors">
+            Cancel
+          </button>
+          <button onClick={() => { user ? handleSave() : onRequireLogin(handleSave); }}
+            disabled={!dirty || saving}
+            className="text-[12px] font-medium bg-gray-900 text-white px-3 py-1.5 rounded-lg disabled:opacity-40 hover:bg-gray-700 transition-colors">
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── WatchlistManageModal ─────────────────────────────────────────────────
+// Opened from the ticker page when the company is already on a watchlist: one
+// editor per list it is on, plus a way onto the lists it is not on.
+function WatchlistManageModal({ items, watchlists, missing, onSave, onDelete, onAddAnother, onClose, user, onRequireLogin }) {
+  const nameOf = id => watchlists.find(w => Number(w.id) === Number(id))?.name || 'Watchlist';
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="relative bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-2xl shadow-2xl px-4 pt-4 pb-8 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-[15px] font-bold text-gray-900 truncate">{items[0].ticker} on your watchlist</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none px-1">✕</button>
+        </div>
+        {items.map(it => (
+          <div key={it.id} className="mb-4">
+            {watchlists.length > 1 && (
+              <div className="text-[12px] font-semibold text-gray-700 mb-2">{nameOf(it.watchlist_id)}</div>
+            )}
+            <WatchlistItemEditor item={it} onSave={onSave} onDelete={onDelete} onClose={onClose}
+              user={user} onRequireLogin={onRequireLogin} />
+          </div>
+        ))}
+        {missing.length > 0 && (
+          <button onClick={onAddAnother}
+            className="w-full border-t border-gray-100 pt-3 text-[12px] text-blue-500 hover:text-blue-700 transition-colors">
+            + Add to {missing.length === 1 ? missing[0].name : 'another watchlist'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── WatchlistItemRow ─────────────────────────────────────────────────────
+// A click anywhere on the row opens the company page, like every other table in
+// the app; target and note are edited far less often, so they sit behind the
+// pencil at the end of the row. The Added date gives way on a phone, where the
+// pencil would otherwise be pushed off screen.
+function WatchlistItemRow({ item, price, onSave, onDelete, onOpen, user, onRequireLogin }) {
+  const { useState } = React;
+  const [editing, setEditing] = useState(false);
 
   const target = item.target_price != null ? Number(item.target_price) : null;
   const toTarget = (target && price?.price)
@@ -262,24 +362,13 @@ function WatchlistItemRow({ item, price, onSave, onDelete, onOpen, user, onRequi
 
   return (
     <>
-      <tr onClick={() => setExpanded(e => !e)}
+      <tr onClick={onOpen}
         className="border-b border-gray-100 cursor-pointer transition-colors bg-white hover:bg-blue-50">
         <td className="px-4 py-2.5 min-w-[110px]">
-          {onOpen ? (
-            <button onClick={e => { e.stopPropagation(); onOpen(); }}
-              title={`Open ${item.ticker}`}
-              className="text-left group">
-              <div className="font-semibold text-[13px] text-gray-900 group-hover:text-blue-600 group-hover:underline transition-colors">
-                {item.ticker}
-              </div>
-              <div className="text-[11px] text-gray-400 truncate max-w-[140px]">{item.company}</div>
-            </button>
-          ) : (
-            <>
-              <div className="font-semibold text-gray-900 text-[13px]">{item.ticker}</div>
-              <div className="text-[11px] text-gray-400 truncate max-w-[140px]">{item.company}</div>
-            </>
-          )}
+          <button onClick={e => { e.stopPropagation(); onOpen(); }} title={`Open ${item.ticker}`} className="text-left">
+            <div className="font-semibold text-gray-900 text-[13px]">{item.ticker}</div>
+            <div className="text-[11px] text-gray-400 truncate max-w-[140px]">{item.company}</div>
+          </button>
         </td>
         <td className="px-3 py-2.5 text-right mono">
           {price?.price != null ? (
@@ -303,56 +392,24 @@ function WatchlistItemRow({ item, price, onSave, onDelete, onOpen, user, onRequi
             ? <div className="text-[13px] font-semibold">{(toTarget >= 0 ? '+' : '−') + Math.abs(toTarget * 100).toFixed(1) + '%'}</div>
             : <div className="text-[12px] text-gray-300">–</div>}
         </td>
-        <td className="px-3 py-2.5 text-[10px] text-gray-400 text-right whitespace-nowrap">
+        <td className="hidden sm:table-cell px-3 py-2.5 text-[10px] text-gray-400 text-right whitespace-nowrap">
           {item.date_added ? new Date(item.date_added).toLocaleDateString('da-DK', {day:'2-digit', month:'2-digit', year:'2-digit'}) : '–'}
         </td>
+        <td className="pl-1 pr-3 py-2.5 text-right">
+          <button onClick={e => { e.stopPropagation(); setEditing(v => !v); }}
+            title={`Edit target and note for ${item.ticker}`} aria-label={`Edit ${item.ticker}`} aria-expanded={editing}
+            className={`p-2 rounded-lg transition-colors ${editing ? 'text-blue-600 bg-blue-100' : 'text-gray-400 hover:text-gray-700 hover:bg-gray-100'}`}>
+            <svg viewBox="0 0 20 20" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+              <path d="M3 17l.8-3.6L13.6 3.6a1.5 1.5 0 012.1 0l.7.7a1.5 1.5 0 010 2.1L6.6 16.2 3 17z" />
+            </svg>
+          </button>
+        </td>
       </tr>
-      {expanded && (
+      {editing && (
         <tr className="bg-blue-50/40 border-b border-gray-100">
-          <td colSpan={5} className="px-4 py-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <div className="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Target Price ({item.ccy})</div>
-                <input type="number" step="0.0001" value={editTarget}
-                  onChange={e => setEditTarget(e.target.value)}
-                  onClick={e => e.stopPropagation()}
-                  className="w-full text-[12px] border border-gray-200 rounded-md px-2 py-1 outline-none focus:border-blue-300 mono bg-white" />
-              </div>
-              <div>
-                <div className="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Note</div>
-                <textarea rows={2} value={editNote}
-                  onChange={e => setEditNote(e.target.value)}
-                  onClick={e => e.stopPropagation()}
-                  placeholder="Short thesis…"
-                  className="w-full text-[12px] border border-gray-200 rounded-md px-2 py-1 outline-none focus:border-blue-300 resize-none bg-white" />
-              </div>
-            </div>
-            <div className="flex items-center justify-between mt-2">
-              <div className="flex items-center gap-1">
-                <button onClick={e => { e.stopPropagation(); user ? handleDelete() : onRequireLogin(handleDelete); }}
-                  disabled={saving}
-                  className="text-[11px] text-red-400 hover:text-red-600 px-2 py-1 rounded-md hover:bg-red-50 transition-colors">
-                  Remove
-                </button>
-                {onOpen && (
-                  <button onClick={e => { e.stopPropagation(); onOpen(); }}
-                    className="text-[11px] text-blue-500 hover:text-blue-700 px-2 py-1 rounded-md hover:bg-blue-50 transition-colors">
-                    Open ticker page →
-                  </button>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <button onClick={e => { e.stopPropagation(); setExpanded(false); setEditTarget(item.target_price ?? ''); setEditNote(item.note ?? ''); }}
-                  className="text-[12px] text-gray-400 hover:text-gray-600 px-3 py-1 rounded-lg hover:bg-gray-100 transition-colors">
-                  Cancel
-                </button>
-                <button onClick={e => { e.stopPropagation(); dirty && (user ? handleSave() : onRequireLogin(handleSave)); }}
-                  disabled={!dirty || saving}
-                  className="text-[12px] font-medium bg-gray-900 text-white px-3 py-1.5 rounded-lg disabled:opacity-40 hover:bg-gray-700 transition-colors">
-                  {saving ? 'Saving…' : 'Save'}
-                </button>
-              </div>
-            </div>
+          <td colSpan={6} className="px-4 py-3">
+            <WatchlistItemEditor item={item} onSave={onSave} onDelete={onDelete}
+              onClose={() => setEditing(false)} user={user} onRequireLogin={onRequireLogin} />
           </td>
         </tr>
       )}
@@ -419,27 +476,21 @@ function WatchlistView({
   }, [fetchWatchlistPrices]);
 
   const handleSave = useCallback(async (id, patch) => {
-    const res = await fetch(`${WATCHLIST_ITEMS_API}?_method=PUT&id=${id}`, {
-      method: 'POST', headers: authHeaders(),
-      body: JSON.stringify(patch),
-    });
-    if (!res.ok) { alert('Could not save'); return; }
+    if (!await saveWatchlistItem(id, patch)) return false;
     setItems(prev => prev.map(it => it.id === id ? { ...it, ...patch } : it));
+    return true;
   }, []);
 
   const handleDelete = useCallback(async (id) => {
-    const res = await fetch(`${WATCHLIST_ITEMS_API}?_method=DELETE&id=${id}`, {
-      method: 'POST', headers: authHeaders(),
-    });
-    if (!res.ok) { alert('Could not remove'); return; }
+    if (!await removeWatchlistItem(id)) return false;
     setItems(prev => prev.filter(it => it.id !== id));
+    return true;
   }, []);
 
   // A watchlist row is a company you are researching, so it opens the same
   // TickerPage as a holding or a screener result. `origin` only sets the back
   // button label, so you return to the watchlist you came from.
   const openTicker = useCallback((it) => {
-    if (!onOpenTicker) return;
     onOpenTicker({
       ticker:   it.ticker,
       yhTicker: it.yh_ticker || it.ticker,
@@ -506,7 +557,8 @@ function WatchlistView({
                 <th className="px-3 py-2 text-right text-xs text-gray-400 font-normal">Price</th>
                 <th className="px-3 py-2 text-right text-xs text-gray-400 font-normal">Target</th>
                 <th className="px-3 py-2 text-right text-xs text-gray-400 font-normal">Δ Target</th>
-                <th className="px-3 py-2 text-right text-xs text-gray-400 font-normal">Added</th>
+                <th className="hidden sm:table-cell px-3 py-2 text-right text-xs text-gray-400 font-normal">Added</th>
+                <th className="w-10"><span className="sr-only">Edit</span></th>
               </tr>
             </thead>
             <tbody>
@@ -517,7 +569,7 @@ function WatchlistView({
                   price={prices[it.yh_ticker]}
                   onSave={handleSave}
                   onDelete={handleDelete}
-                  onOpen={onOpenTicker ? () => openTicker(it) : null}
+                  onOpen={() => openTicker(it)}
                   user={user}
                   onRequireLogin={onRequireLogin}
                 />
