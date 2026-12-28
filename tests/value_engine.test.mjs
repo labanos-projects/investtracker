@@ -81,6 +81,20 @@ test('banks use average earnings and book value; brokers and card networks are n
   assert.equal(valueBucket(company({ industry: 'Insurance Brokers', ttm: { revenue: 12, gross: 10, op_income: 6 }, years: y })), 'compounder');
 });
 
+test('a bank whose profit rose every year is measured on the last 12 months, and only then counts growth', () => {
+  const bank = (rows, ttm) => company({ industry: 'Banks - Diversified', mktcap: 64.88, balance: { equity: 14.34, tangible_book: 13.12 },
+    ttm: { revenue: 9.1, op_income: null, net_income: ttm }, years: rows.map((ni, i) => [2022 + i, null, null, ni]) });
+  const nu = bank([-0.365, 1.031, 1.972, 2.869], 3.915), { b, s, v } = run(nu);
+  assert.equal(b, 'bank'); assert.equal(s.growth, 0); about(v.earnYield, 6.03); assert.equal(v.verdict, 'pass');
+  about(valueView(nu, b, { growth: 15, margin: 0 }).earnYield, 9.18);
+  assert.match(valueWarnings(nu, b, v).join(' '), /loan losses/);
+  // One weaker year, or a weaker last twelve months, keeps the average, and growth does nothing.
+  for (const d of [bank([1, 3, 2, 3], 4), bank([1, 2, 3, 4], 3.9)]) {
+    const avg = d.years.reduce((a, y) => a + y.net_income, 0) / 4;
+    about(valueView(d, 'bank', { growth: 15, margin: 0 }).earnYield, avg / 64.88 * 100, 1e-9);
+  }
+});
+
 test('debt costs count, interest earned does not', () => {
   const y = [[2023, 10, 5], [2024, 11, 5.5], [2025, 12, 6]], at = ni => company({ ttm: { revenue: 12, gross: 10, op_income: 6, net_interest: ni }, years: y });
   assert.ok(run(at(-2)).v.clean > run(at(0)).v.clean);

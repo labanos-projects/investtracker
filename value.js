@@ -102,7 +102,8 @@ function ValuePanel({ ticker, yhTicker, user }) {
   const prices = [
     { label: '1.0 Assets', value: times(v.assets), sub: v.assets == null ? 'no tangible book value' : 'price to tangible book' },
     { label: '2.0 Earnings', value: v.clean == null ? 'Loss' : times(v.clean), sub: isBank ? 'today’s net profit' : valueAcquirer(data) ? 'operating profit before amortisation, after tax' : 'today’s operating profit after tax' },
-    isBank  ? { label: 'Normal year', value: times(v.power), sub: v.period ? `average profit ${v.period[0]}–${v.period[1]}` : '' }
+    isBank && v.rising ? { label: '3.0 Power', value: times(v.power), sub: growth > 0 ? `profit ${VALUE_YEARS} years ahead` : 'profit of the last 12 months, no growth' }
+    : isBank ? { label: 'Normal year', value: times(v.power), sub: v.period ? `average profit ${v.period[0]}–${v.period[1]}` : '' }
     : isEarly ? { label: '3.0 Power', value: '–', sub: 'too early to say' }
     : bucket === 'cyclical' && growth === 0 ? { label: 'Normal year', value: times(v.power), sub: 'average margin on today’s sales' }
     : { label: '3.0 Power', value: times(v.power), sub: `earnings power ${VALUE_YEARS} years ahead` },
@@ -165,6 +166,12 @@ function ValuePanel({ ticker, yhTicker, user }) {
                 : `at this growth, an operating margin of ${n(v.neededMargin, 1)}% gives exactly 5%.`}
             </p>
           )}
+        </div>
+      )}
+      {isBank && v.rising && (
+        <div className="border-t border-gray-100 mt-3 pt-3">
+          <ValueSlider id="value-growth" label="Profit growth a year, three years" max="60" value={growth} own={mine.growth !== null}
+            note={start.growthNote} onChange={x => change({ ...mine, growth: x })} />
         </div>
       )}
       {isBank && v.roe != null && (
