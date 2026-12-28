@@ -29,7 +29,7 @@ test are ours. Peter approved the five buckets on 2026-12-28.
 | Bank or insurer | Yahoo industry | average net profit of the fiscal years Yahoo has (four); the last 12 months when profit rose every year |
 | Not earning yet | operating loss, unless reinvesting with a loss under 30% of revenue | none |
 | Reinvesting | R&D + marketing ≥ 15% of revenue, growth ≥ 10%, not a drug company | three years' growth, mature margin |
-| Asset-heavy or cyclical | a year with sales down 8%, margins that swing 20 points, or capex ≥ 20% with sales growth under 5% in the worst year | average margin, no growth |
+| Asset-heavy or cyclical | a year with sales down 8%, an operating margin that has fallen 20 points from an earlier year, or capex ≥ 20% with sales growth under 5% in the worst year | average margin, no growth |
 | Steady compounder | everything else | three years' growth, today's margin |
 
 - Where R&D is not reported (Amazon), spending 60% of gross profit counts as reinvesting.
@@ -85,6 +85,9 @@ off; the first visit shows the open portfolio and the watchlists.
   $129bn investment gains: a P/E of 15 on a business priced at 28× operating profit.
 - **Yahoo's `OperatingRevenue` is wrong for Novo Nordisk** (729bn DKK against 309bn filed) and
   `TotalRevenue` is empty. See the header of `value_data.js` for the rule.
+- **A rising margin is not a cycle.** The first rule measured the range, so NVIDIA (21% to 66%) was
+  cyclical and got no growth. It now measures the fall, and a margin 20 points above its low gets
+  a warning instead. Peter's OK, 2026-12-28.
 - **Not every capex-heavy company is cyclical.** The first version put Amazon there and
   dropped its growth. A tech company is not automatically asset-light either.
 - **Yahoo's insider percentage is not what managers own.** It includes a foundation at Jyske Bank
@@ -95,6 +98,6 @@ off; the first visit shows the open portfolio and the watchlists.
 
 ## Expected direction (2026-12-28)
 
-CHG negative (interest above operating profit) · CSU ~6.0% · GOOGL ~5.1% (on the line) · NET ~1.2% · V ~4.1% · MLI ~7.1% · JYSK ~8.1% · NU ~6.0% · TSM and NVDA
-cyclical and failing · QBTS no test. If everything passes, something is broken.
+CHG negative (interest above operating profit) · CSU ~6.0% · GOOGL ~5.1% (on the line) · NET ~1.2% · V ~4.1% · MLI ~7.1% · JYSK ~8.1% · NU ~6.0% · TSM cyclical
+and failing · NVDA ~8.9%, steady compounder with a margin warning · QBTS no test. If everything passes, something is broken.
 
