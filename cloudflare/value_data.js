@@ -144,7 +144,8 @@ export async function resolveValueInputs(symbol, refresh = false) {
     price: summary.price, mktcap: summary.mktcap_native, pe_reported: summary.pe_trailing,
     insider_own: summary.insider_own,
     ttm, years,
-    balance: { equity: latest('equity'), tangible_book: latest('tangible_book') },
+    balance: { equity: latest('equity'), tangible_book: latest('tangible_book'),
+      debt: conv('debt', summary.total_debt), cash: conv('cash', summary.total_cash) },
     notes,
   };
 }

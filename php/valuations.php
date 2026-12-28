@@ -74,6 +74,8 @@ foreach ([
     "ALTER TABLE valuation_models ADD COLUMN data_quality VARCHAR(24) DEFAULT NULL",
     "ALTER TABLE valuation_models ADD COLUMN flags JSON DEFAULT NULL",
     "ALTER TABLE valuation_models ADD COLUMN diagnostics JSON DEFAULT NULL",
+    // What a serial acquirer's model stands on; NULL = the standard method.
+    "ALTER TABLE valuation_models ADD COLUMN basis JSON DEFAULT NULL",
 ] as $ddl) {
     try { $pdo->exec($ddl); } catch (Exception $e) { /* column already present */ }
 }
@@ -110,6 +112,11 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS valuation_scenarios (
     UNIQUE KEY uniq_model_scenario (model_id, scenario),
     INDEX idx_model (model_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+// Serial acquirers only: spending on purchases per year, and the multiple paid.
+foreach (['acq_spend DECIMAL(18,2)', 'acq_multiple DECIMAL(8,2)'] as $col) {
+    try { $pdo->exec("ALTER TABLE valuation_scenarios ADD COLUMN $col DEFAULT NULL"); } catch (Exception $e) { /* already present */ }
+}
 
 $pdo->exec("CREATE TABLE IF NOT EXISTS valuation_history (
     id           INT AUTO_INCREMENT PRIMARY KEY,
@@ -158,7 +165,7 @@ if ($method === 'GET') {
 
     // Hand the client real arrays/objects rather than JSON-in-a-string, so the
     // UI does not have to guess whether a column has been parsed already.
-    foreach (['flags', 'diagnostics'] as $jsonCol) {
+    foreach (['flags', 'diagnostics', 'basis'] as $jsonCol) {
         if (isset($model[$jsonCol]) && is_string($model[$jsonCol])) {
             $model[$jsonCol] = json_decode($model[$jsonCol], true);
         }
@@ -213,6 +220,7 @@ if ($method === 'POST') {
     $quality     = isset($data['data_quality']) ? substr(trim($data['data_quality']), 0, 24) : null;
     $flags       = array_key_exists('flags', $data)       ? json_encode($data['flags'])       : null;
     $diagnostics = array_key_exists('diagnostics', $data) ? json_encode($data['diagnostics']) : null;
+    $basis       = isset($data['basis']) ? json_encode($data['basis']) : null;
 
     if (!$ticker) {
         http_response_code(400);
@@ -224,13 +232,13 @@ if ($method === 'POST') {
     try {
         // Upsert model record — unique on (ticker, model_date), portfolio_id stored for audit
         $stmt = $pdo->prepare(
-            "INSERT INTO valuation_models (portfolio_id, ticker, model_date, currency, notes, data_quality, flags, diagnostics)
-             VALUES (?,?,?,?,?,?,?,?)
+            "INSERT INTO valuation_models (portfolio_id, ticker, model_date, currency, notes, data_quality, flags, diagnostics, basis)
+             VALUES (?,?,?,?,?,?,?,?,?)
              ON DUPLICATE KEY UPDATE portfolio_id=VALUES(portfolio_id), currency=VALUES(currency), notes=VALUES(notes),
-                                     data_quality=VALUES(data_quality), flags=VALUES(flags), diagnostics=VALUES(diagnostics),
+                                     data_quality=VALUES(data_quality), flags=VALUES(flags), diagnostics=VALUES(diagnostics), basis=VALUES(basis),
                                      updated_at=NOW()"
         );
-        $stmt->execute([$pfId, $ticker, $modelDate, $currency, $notes, $quality, $flags, $diagnostics]);
+        $stmt->execute([$pfId, $ticker, $modelDate, $currency, $notes, $quality, $flags, $diagnostics, $basis]);
 
         // Fetch the model id (newly inserted or existing)
         $stmt = $pdo->prepare(
@@ -263,8 +271,8 @@ if ($method === 'POST') {
         $stmtSc = $pdo->prepare(
             "INSERT INTO valuation_scenarios
              (model_id, scenario, scenario_weight, current_price, rev_growth, tgt_gm, tgt_om,
-              op_conv, shr_chg, proj_years, disc_rt, mos, multiples)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
+              op_conv, shr_chg, proj_years, disc_rt, mos, multiples, acq_spend, acq_multiple)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         );
         foreach (($data['scenarios'] ?? []) as $sc) {
             $stmtSc->execute([
@@ -281,6 +289,8 @@ if ($method === 'POST') {
                 isset($sc['disc_rt'])       ? (float)$sc['disc_rt']      : null,
                 isset($sc['mos'])           ? (float)$sc['mos']          : null,
                 json_encode($sc['multiples'] ?? []),
+                isset($sc['acq_spend'])     ? (float)$sc['acq_spend']     : null,
+                isset($sc['acq_multiple'])  ? (float)$sc['acq_multiple']  : null,
             ]);
         }
 

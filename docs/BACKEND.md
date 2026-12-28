@@ -132,6 +132,7 @@ data_quality VARCHAR(24)     -- ok | warn | blocked | legacy-unverified | NULL (
 flags JSON                   -- which sanity checks fired
 diagnostics JSON             -- field_sources, split_adjustment, reconciliation,
                              -- baseline_pe vs market_pe, per_scenario, citations
+basis JSON                   -- serial acquirers: starting figures; NULL = standard method
 created_at / updated_at TIMESTAMP
 UNIQUE KEY (ticker, model_date)
 ```
@@ -148,6 +149,7 @@ id, model_id INT, scenario ENUM('bear','base','bull')
 scenario_weight, current_price, rev_growth, tgt_gm, tgt_om, op_conv, shr_chg DECIMAL
 proj_years TINYINT, disc_rt, mos DECIMAL
 multiples JSON
+acq_spend, acq_multiple DECIMAL   -- serial acquirers only (multiples are then EV/EBITA)
 ```
 
 ### `valuation_history` (child of valuation_models)
