@@ -106,3 +106,29 @@ test('own choices win one by one, and rows without a test sort last', () => {
   const rows = [['B', null], ['C', 4], ['A', null], ['D', 9]].map(([name, y]) => ({ name, view: { earnYield: y } })).sort(valueByYield);
   assert.equal(rows.map(r => r.name).join(''), 'DCAB');
 });
+
+// Constellation-like and CHAPTERS-like figures, in millions.
+const acquirer = (o, rows) => {
+  const d = company({ industry: 'Software - Application', ...o, years: rows.map(r => r.slice(0, 3)) });
+  d.years.forEach((y, i) => { y.amortisation = rows[i][3]; y.acquisitions = rows[i][4]; });
+  return d;
+};
+const chapters = acquirer({ mktcap: 1311, ttm: { revenue: 214.95, gross: 70.56, op_income: -55.86, amortisation: 60.25, net_interest: -18.36, tax_rate: 0.4 } },
+  [[2022, 42.07, -3.19, 7.46, -23.2], [2023, 70.77, -5.11, 11.4, -52], [2024, 110.67, -10.56, 18.69, -100.18], [2025, 180.8, -45.59, 45.68, -131.8]]);
+
+test('a serial acquirer is measured before amortisation, without its bought growth', () => {
+  const { b, s, v } = run(chapters);
+  assert.equal(b, 'compounder'); assert.equal(s.growth, 0); assert.equal(s.margin, 2);
+  assert.match(s.growthNote, /bought/); assert.equal(v.verdict, 'fail'); assert.ok(v.earnYield < 0);
+  const w = valueWarnings(chapters, b, v).join(' ');
+  assert.match(w, /before amortisation \(28% of revenue\)/); assert.match(w, /Interest on its debt is larger/);
+  assert.match(valueFacts(chapters, b).moat, /before amortisation/);
+});
+
+test('one big deal, or missing figures, does not make a serial acquirer', () => {
+  const rows = [[2022, 100, 30, 8, 0], [2023, 110, 33, 8, -200], [2024, 121, 36, 8, 0], [2025, 133, 40, 8, 0]];
+  const d = acquirer({ ttm: { revenue: 140, gross: 100, op_income: 42, amortisation: 8 } }, rows);
+  assert.equal(run(d).s.margin, 30);
+  d.years.forEach(y => { y.acquisitions = null; }); d.ttm.amortisation = null;
+  assert.equal(run(d).s.margin, 30);
+});

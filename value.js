@@ -101,7 +101,7 @@ function ValuePanel({ ticker, yhTicker, user }) {
 
   const prices = [
     { label: '1.0 Assets', value: times(v.assets), sub: v.assets == null ? 'no tangible book value' : 'price to tangible book' },
-    { label: '2.0 Earnings', value: v.clean == null ? 'Loss' : times(v.clean), sub: isBank ? 'today’s net profit' : 'today’s operating profit after tax' },
+    { label: '2.0 Earnings', value: v.clean == null ? 'Loss' : times(v.clean), sub: isBank ? 'today’s net profit' : valueAcquirer(data) ? 'operating profit before amortisation, after tax' : 'today’s operating profit after tax' },
     isBank  ? { label: 'Normal year', value: times(v.power), sub: v.period ? `average profit ${v.period[0]}–${v.period[1]}` : '' }
     : isEarly ? { label: '3.0 Power', value: '–', sub: 'too early to say' }
     : bucket === 'cyclical' && growth === 0 ? { label: 'Normal year', value: times(v.power), sub: 'average margin on today’s sales' }

@@ -6,7 +6,7 @@
 // valueResolve() in value_engine.js, the same as on the company page.
 
 const VALUE_FIGURES_HOURS = 6;
-const VALUE_FIGURES_KEY   = 'value_figures_v1:';
+const VALUE_FIGURES_KEY   = 'value_figures_v2:';
 const VALUE_MARKS = { yes: '✓', partly: '~', no: '✕', unknown: '?' };
 const VALUE_YIELD_TONE = { pass: 'text-emerald-600', near: 'text-amber-600', fail: 'text-red-500', none: 'text-gray-400' };
 
