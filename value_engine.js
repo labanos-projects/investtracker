@@ -26,6 +26,25 @@ const VALUE_BUCKETS = {
 const valueNum = v => (typeof v === 'number' && isFinite(v) ? v : null);
 const valueClamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+/**
+ * A serial acquirer (Constellation Software, Roper, CHAPTERS) buys companies every
+ * year and writes off what it paid as amortisation, which hides what the businesses
+ * earn. True when purchases were at least 5% of revenue in every year but one, over
+ * at least three years, and amortisation is at least 5% of revenue. One big deal
+ * (Broadcom and VMware) does not make a serial acquirer.
+ */
+function valueAcquirer(d) {
+  const ys = d.years.filter(y => y.revenue > 0);
+  const bought = ys.filter(y => Math.abs(y.acquisitions || 0) >= 0.05 * y.revenue).length;
+  return ys.length >= 3 && bought >= ys.length - 1 && d.ttm.revenue > 0 && (d.ttm.amortisation || 0) >= 0.05 * d.ttm.revenue;
+}
+
+/** Operating profit of one period, before amortisation for a serial acquirer. */
+function valueOperating(d, period) {
+  const op = valueNum(period.op_income);
+  return op !== null && valueAcquirer(d) ? op + (period.amortisation || 0) : op;
+}
+
 /** What the bucket rules look at. Shares are fractions; null = unknown. */
 function valueTraits(d) {
   const t = d.ttm, rev = t.revenue > 0 ? t.revenue : null;
@@ -34,7 +53,8 @@ function valueTraits(d) {
   const growth = ys.length >= 3
     ? Math.pow(ys[ys.length - 1].revenue / ys[0].revenue, 1 / (ys[ys.length - 1].year - ys[0].year)) - 1 : null;
   const drops = ys.slice(1).map((y, i) => y.revenue / ys[i].revenue - 1);
-  const margins = ys.filter(y => valueNum(y.op_income) !== null).map(y => y.op_income / y.revenue);
+  const op = valueOperating(d, t);
+  const margins = ys.filter(y => valueNum(y.op_income) !== null).map(y => valueOperating(d, y) / y.revenue);
   // The slower of the average and the latest year: a company that has just lost
   // pace (Novo Nordisk: 20% a year, then 6%) must not be rolled forward on its past.
   const pace = growth === null ? null : Math.min(growth, drops[drops.length - 1]);
@@ -42,8 +62,8 @@ function valueTraits(d) {
   return {
     growth, pace, invest,
     // Share of gross profit spent on running and growing the business.
-    opex: t.gross > 0 && valueNum(t.op_income) !== null ? 1 - t.op_income / t.gross : null,
-    margin: share(t.op_income),
+    opex: t.gross > 0 && op !== null ? 1 - op / t.gross : null,
+    margin: share(op),
     gross: share(t.gross),
     capex: t.capex == null ? null : share(Math.abs(t.capex)),
     worstYear: drops.length ? Math.min(...drops) : null,
@@ -73,19 +93,22 @@ function valueBucket(d) {
 function valueStart(d, bucket) {
   const t = valueTraits(d), r = v => Math.round(v * 200) / 2;   // to 0.5 %
   const cap = bucket === 'reinvesting' ? 0.30 : 0.15;
-  const g = valueClamp(t.pace ?? 0, 0, cap);
-  const gNote = t.pace === null ? 'no usable sales history, so none is counted'
+  const bought = valueAcquirer(d);          // growth that was paid for is not free
+  const today = bought ? 'today’s margin, before amortisation' : 'today’s margin';
+  const gNote = bought ? 'past growth was largely bought, so none is counted; set the growth you expect without new purchases'
+    : t.pace === null ? 'no usable sales history, so none is counted'
     : t.pace > cap ? `held at ${cap * 100}%; recent pace is ${Math.round(t.pace * 100)}%`
     : t.pace < 0 ? 'sales have been falling, so none is counted'
     : t.pace < t.growth ? 'the latest fiscal year, slower than the average' : 'average of recent fiscal years';
+  const g = bought ? 0 : valueClamp(t.pace ?? 0, 0, cap);
   if (bucket === 'cyclical') return { growth: 0, growthNote: 'no growth is counted here', margin: r(Math.max(0, t.avgMargin ?? t.margin ?? 0)), marginNote: 'average of recent fiscal years' };
   if (bucket === 'reinvesting') {
     const mature = Math.min(0.35, (t.gross ?? 0) / 2);
     return mature > (t.margin ?? 0)
       ? { growth: r(g), growthNote: gNote, margin: r(mature), marginNote: 'assumed: half the gross margin, at most 35%' }
-      : { growth: r(g), growthNote: gNote, margin: r(t.margin), marginNote: 'today’s margin' };
+      : { growth: r(g), growthNote: gNote, margin: r(t.margin), marginNote: today };
   }
-  return { growth: r(g), growthNote: gNote, margin: r(Math.max(0, t.margin ?? 0)), marginNote: 'today’s margin' };
+  return { growth: r(g), growthNote: gNote, margin: r(Math.max(0, t.margin ?? 0)), marginNote: today };
 }
 
 /**
@@ -113,7 +136,8 @@ function valueView(d, bucket, { growth, margin }) {
     out.roe = d.balance.equity > 0 && valueNum(t.net_income) !== null ? t.net_income / d.balance.equity : null;
     out.period = d.years.length ? [d.years[0].year, d.years[d.years.length - 1].year] : null;
   } else {
-    if (valueNum(t.op_income) !== null) out.clean = times(afterTax(t.op_income));
+    const op = valueOperating(d, t);
+    if (op !== null) out.clean = times(afterTax(op));
     if (bucket !== 'early' && t.revenue > 0) {
       const sales = t.revenue * Math.pow(1 + growth / 100, VALUE_YEARS);
       const power = afterTax(sales * margin / 100);
@@ -136,6 +160,11 @@ function valueWarnings(d, bucket, view) {
     w.push(`Capex is ${p(t.capex)} of revenue and more than twice depreciation. Depreciation will catch up, so today’s margin may not last.`);
   if (bucket === 'bank' && view.clean && view.power && view.power / view.clean > 1.4)
     w.push(`Earnings were much lower in the early years of the average. On the last 12 months alone the yield is ${(100 / view.clean).toFixed(1).replace('.', ',')}%.`);
+  if (bucket !== 'bank' && valueAcquirer(d)) {
+    const paid = Math.abs(d.ttm.net_interest || 0), own = valueOperating(d, d.ttm);
+    w.push(`Buys other companies every year, so profit here is before amortisation (${p(d.ttm.amortisation / d.ttm.revenue)} of revenue), which is mostly the write-down of what it paid. Software built in-house can be part of it.`);
+    if (d.ttm.net_interest < 0 && paid > own) w.push('Interest on its debt is larger than operating profit, even before amortisation.');
+  }
   if (d.reporting_currency !== d.currency)
     w.push(`Reports in ${d.reporting_currency}; converted to ${d.currency} at today’s rate.`);
   if (d.notes.includes('revenue_mismatch')) w.push('Two Yahoo figures for revenue disagree by more than 15%. Check before relying on this.');
@@ -153,7 +182,7 @@ function valueFacts(d, bucket) {
   const held = d.years.filter(y => y.shares > 0);
   const a = held[0], z = held[held.length - 1];
   const issued = held.length >= 2 ? Math.pow(z.shares / a.shares, 1 / (z.year - a.year)) - 1 : null;
-  const margins = d.years.filter(y => y.revenue > 0 && valueNum(y.op_income) !== null).map(y => y.op_income / y.revenue);
+  const margins = d.years.filter(y => y.revenue > 0 && valueNum(y.op_income) !== null).map(y => valueOperating(d, y) / y.revenue);
   const pay = ofSales(d.ttm.stock_pay), rd = ofSales(d.ttm.rd);
   // Yahoo's insider figure counts anyone who must report a holding, so an anchor
   // shareholder can be in it (Jyske Bank: 28.7%, mostly a foundation), or not (Novo Nordisk).
@@ -163,7 +192,7 @@ function valueFacts(d, bucket) {
     market: t.growth === null ? null : `Own sales ${p(t.growth, 1)} a year, ${d.years.find(y => y.revenue > 0).year}–${d.years[d.years.length - 1].year}`,
     moat: isBank
       ? (d.balance.equity > 0 && valueNum(d.ttm.net_income) !== null ? `Return on equity ${p(d.ttm.net_income / d.balance.equity, 1)}` : null)
-      : join(margins.length >= 2 && `Operating margin ${p(Math.min(...margins))} to ${p(Math.max(...margins))} in recent years`, t.gross !== null && `gross margin ${p(t.gross)}`),
+      : join(margins.length >= 2 && `Operating margin ${p(Math.min(...margins))} to ${p(Math.max(...margins))} in recent years${valueAcquirer(d) ? ', before amortisation' : ''}`, t.gross !== null && `gross margin ${p(t.gross)}`),
     owners: join(
       valueNum(d.insider_own) !== null && `Insider-held shares ${p(d.insider_own, 1)} (Yahoo)`,
       issued !== null && `share count ${issued > 0 ? '+' : ''}${p(issued, 1)} a year`,

@@ -36,6 +36,11 @@ test are ours. Peter approved the five buckets on 2026-12-28.
 - Growth is the slower of the average and the latest year, at most 30% (reinvesting) or 15%.
 - The mature margin is a mechanical guess, half the gross margin and at most 35%, used only
   when it is above today's margin. The slider is there because this is a judgement.
+- **Serial acquirers** (`valueAcquirer()`: purchases of at least 5% of revenue in every year but
+  one, amortisation at least 5% of revenue) are measured on operating profit before amortisation,
+  and start with no growth, because past growth was bought. Counting both the write-down as profit
+  and the bought growth as free would flatter them twice. This is a rule inside the buckets, not a
+  sixth bucket, and one big deal (Broadcom) does not trigger it.
 - Interest paid is deducted, interest earned is not added. Share count is held flat.
 
 ## Business and Management questions
@@ -81,11 +86,11 @@ off; the first visit shows the open portfolio and the watchlists.
 - **Yahoo's insider percentage is not what managers own.** It includes a foundation at Jyske Bank
   (28.7%) but not Novo Holdings at Novo Nordisk (5.3%). It is shown, labelled as Yahoo's, and
   not given to the AI, which credited the 5.3% to Novo Holdings when it was.
-- **Serial acquirers** (Constellation, Chapters) look worse than they are, because operating
-  profit is after amortisation of what they bought. Not handled yet.
+- **Amortisation is not only acquisitions.** Yahoo does not split off software built in-house,
+  which is a real cost, so a serial acquirer's profit can be somewhat flattered. The page says so.
 
 ## Expected direction (2026-12-28)
 
-GOOGL ~5.1% (on the line) · NET ~1.2% · V ~4.1% · MLI ~7.1% · JYSK ~8.1% · TSM and NVDA
+CHG negative (interest above operating profit) · CSU ~6.0% · GOOGL ~5.1% (on the line) · NET ~1.2% · V ~4.1% · MLI ~7.1% · JYSK ~8.1% · TSM and NVDA
 cyclical and failing · QBTS no test. If everything passes, something is broken.
 

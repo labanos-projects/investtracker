@@ -21,7 +21,10 @@
 //  (b) Net income can be mostly investment gains: Alphabet's last twelve months
 //      were 236bn, of which 129bn gains. Nothing here is built on net income
 //      except for banks.
-//  (c) Filings and quotes can be in different currencies (TSMC: TWD vs USD).
+//  (c) Amortization is empty for many companies that have it (Roper, Lifco);
+//      AmortizationCashFlow is there for all of them. Neither splits what was
+//      bought from software built in-house. PurchaseOfBusiness is negative.
+//  (d) Filings and quotes can be in different currencies (TSMC: TWD vs USD).
 //      Everything is converted at spot, or the request fails. See trap (d) in
 //      valuation_data.js.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -38,6 +41,7 @@ const FLOWS = {
   op_income: 'OperatingIncome', rd: 'ResearchAndDevelopment', marketing: 'SellingAndMarketingExpense',
   net_income: 'NetIncomeCommonStockholders', net_interest: 'NetInterestIncome',
   capex: 'CapitalExpenditure', depreciation: 'ReconciledDepreciation',
+  amortisation: 'AmortizationCashFlow', acquisitions: 'PurchaseOfBusiness',
   stock_pay: 'StockBasedCompensation', unusual: 'TotalUnusualItems', tax_rate: 'TaxRateForCalcs',
 };
 const BALANCES = {
@@ -56,7 +60,7 @@ async function timeseries(symbol, refresh) {
               `?symbol=${s}&type=${TYPES.join(',')}&period1=0&period2=${Math.floor(Date.now() / 1000)}` +
               `&crumb=${encodeURIComponent(crumb)}`;
   const d = await cachedJson(url, { headers: { 'User-Agent': UA, 'Cookie': cookie } },
-    { ttl: TTL.YF_TIMESERIES, ms: 12000, refresh, key: `yf-ts-value:v1:${symbol}` });
+    { ttl: TTL.YF_TIMESERIES, ms: 12000, refresh, key: `yf-ts-value:v2:${symbol}` });
   const out = {};
   for (const r of d?.timeseries?.result || []) {
     const type = r.meta?.type?.[0];
