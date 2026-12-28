@@ -30,6 +30,11 @@ App holds a single `tickerCtx`. `origin` (`portfolio` / `watchlist` /
 `screener`) *only* sets the back-button label, so you return to the tab you came
 from. Every caller goes through `openTicker(ctx)`.
 
+Rows open it: a click anywhere on a watchlist row goes to the ticker page, and
+target/note editing sits behind the pencil at the end of the row. For a company
+you don't hold, the page's watchlist button says which lists it is already on
+(matched on the Yahoo symbol) and then opens edit/remove instead of add.
+
 ### Ticker identity: two symbols for one company
 
 Holdings key on the **internal** ticker (`NOVO-B`); the screener and Yahoo key
