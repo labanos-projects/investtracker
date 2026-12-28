@@ -8,8 +8,8 @@ import vm from 'node:vm';
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(new URL('../value_engine.js', import.meta.url), 'utf8') +
-  ';this.e = { valueBucket, valueStart, valueView, valueWarnings }', ctx);
-const { valueBucket, valueStart, valueView, valueWarnings } = ctx.e;
+  ';this.e = { valueBucket, valueStart, valueView, valueWarnings, valueFacts }', ctx);
+const { valueBucket, valueStart, valueView, valueWarnings, valueFacts } = ctx.e;
 
 const company = (o) => ({
   industry: 'Software - Infrastructure', currency: 'USD', reporting_currency: 'USD', notes: [],
@@ -85,4 +85,15 @@ test('debt costs count, interest earned does not', () => {
   const y = [[2023, 10, 5], [2024, 11, 5.5], [2025, 12, 6]], at = ni => company({ ttm: { revenue: 12, gross: 10, op_income: 6, net_interest: ni }, years: y });
   assert.ok(run(at(-2)).v.clean > run(at(0)).v.clean);
   assert.equal(run(at(2)).v.clean, run(at(0)).v.clean);
+});
+
+test('facts behind the questions: falling share count reads as falling, missing figures are left out', () => {
+  const d = company({ insider_own: 0.0165, ttm: { revenue: 471e9, gross: 287e9, op_income: 157e9, stock_pay: 30.4e9, rd: 74e9, capex: -160e9 },
+    years: [[2022, 283e9, 75e9], [2023, 307e9, 84e9], [2024, 350e9, 112e9], [2025, 403e9, 129e9]] });
+  [12849, 12460, 12211, 12088].forEach((s, i) => { d.years[i].shares = s * 1e6; });
+  const f = valueFacts(d, 'reinvesting');
+  assert.equal(f.owners, 'Insider-held shares 1,7% (Yahoo) · share count −2,0% a year · share-based pay 6,5% of sales');
+  assert.equal(f.drivers, 'Capex 34% of sales · R&D 16%');
+  const bare = valueFacts(company({ ttm: { revenue: null, op_income: null }, years: [[2025, null, null]] }), 'bank');
+  assert.equal(bare.share, null); assert.equal(bare.owners, null); assert.equal(bare.market, null);
 });

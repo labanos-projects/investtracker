@@ -73,13 +73,14 @@ function ValuePanel({ ticker, yhTicker, user }) {
     }, 600);
   };
 
-  const shell = (body, right) => (
+  const shell = (body, right, below) => (
     <div className="mx-4 mb-4">
       <div className="flex items-center justify-between mb-2">
         <h2 className="text-[13px] font-semibold text-gray-600 uppercase tracking-wide">Value 3.0</h2>
         {right}
       </div>
       <div className="bg-white rounded-xl border border-gray-100 shadow-sm px-4 py-4">{body}</div>
+      {below}
     </div>
   );
 
@@ -190,6 +191,7 @@ function ValuePanel({ ticker, yhTicker, user }) {
     </div>,
     changed && (
       <button onClick={() => change(VALUE_AUTO)} className="text-[11px] text-gray-400 hover:text-gray-700">Reset to automatic</button>
-    )
+    ),
+    user && <ValueQuestions key={ticker} ticker={ticker} yhTicker={yhTicker} facts={valueFacts(data, bucket)} />
   );
 }

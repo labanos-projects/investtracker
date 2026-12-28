@@ -1,7 +1,8 @@
 # Value 3.0 view
 
 > Part of the InvestTracker agent context. Start at [CLAUDE.md](../CLAUDE.md).
-> **Read this when:** changing `value.js`, `value_engine.js`, `cloudflare/value_data.js` or `php/value_views.php`.
+> **Read this when:** changing `value.js`, `value_questions.js`, `value_engine.js`, `cloudflare/value_data.js`,
+> `cloudflare/value_questions.js`, `php/value_views.php` or `php/value_questions.php`.
 
 The third way to look at a company, beside the screener (can it multibag?) and the
 valuation model (what is it worth?): is it a sensible price, and what must you
@@ -15,6 +16,9 @@ test are ours. Peter approved the five buckets on 2026-12-28.
 | Figures, Yahoo only, no AI, no login | `cloudflare/value_data.js` via `?value_view=SYMBOL` |
 | Buckets, starting assumptions, all maths | `value_engine.js` (plain JS, tested with `node --test tests/*.test.mjs`) |
 | The section on the company page | `value.js` |
+| AI drafts for the five questions, login needed | `cloudflare/value_questions.js` via `?value_questions=SYMBOL` |
+| The questions on the company page | `value_questions.js` (loaded before `value.js`) |
+| Drafts (shared) and the user's own answers (private) | `php/value_questions.php`, tables `value_drafts` and `value_answers` |
 | The user's own bucket, growth and margin | `php/value_views.php`, table `value_views`; NULL = automatic |
 
 ## Buckets (first match wins, `valueBucket()`)
@@ -33,6 +37,23 @@ test are ours. Peter approved the five buckets on 2026-12-28.
   when it is above today's margin. The slider is there because this is a judgement.
 - Interest paid is deducted, interest earned is not added. Share count is held flat.
 
+## Business and Management questions
+
+Low share of its market? Large and growing market? Clear competitive advantage? Do managers
+act like owners? Do they understand what drives value? Price, the sixth, is the 5% test.
+
+- Three layers, never mixed: a figure from the accounts (`valueFacts`), the AI's draft, the
+  user's own answer. The own answer wins, and sits in its own table so a new draft can't touch it.
+- **No total score**, on purpose: a sum would hide a failed price test behind a good business.
+- Drafting is two passes (research with web search, then strict JSON from those notes only).
+  If the research did no search it is asked once more, then it is an error: an answer from
+  memory reads exactly like a researched one.
+- Sources are matched per question through Gemini's grounding supports. A question without
+  one says so. Google's redirect links stop working, so the page's own address is stored.
+- Question ids live in the Worker, the PHP file and the page; a test checks that they agree.
+- Try it without saving: `?value_questions=SYMBOL&dry=1` with a login. `diagnostics.notes` holds
+  the research behind each answer.
+
 ## Traps
 
 - **Net income is not earnings power.** Alphabet's last twelve months were $236bn, of which
@@ -41,6 +62,9 @@ test are ours. Peter approved the five buckets on 2026-12-28.
   `TotalRevenue` is empty. See the header of `value_data.js` for the rule.
 - **Not every capex-heavy company is cyclical.** The first version put Amazon there and
   dropped its growth. A tech company is not automatically asset-light either.
+- **Yahoo's insider percentage is not what managers own.** It includes a foundation at Jyske Bank
+  (28.7%) but not Novo Holdings at Novo Nordisk (5.3%). It is shown, labelled as Yahoo's, and
+  not given to the AI, which credited the 5.3% to Novo Holdings when it was.
 - **Serial acquirers** (Constellation, Chapters) look worse than they are, because operating
   profit is after amortisation of what they bought. Not handled yet.
 
@@ -49,5 +73,4 @@ test are ours. Peter approved the five buckets on 2026-12-28.
 GOOGL ~5.1% (on the line) · NET ~1.2% · V ~4.1% · MLI ~7.1% · JYSK ~8.1% · TSM and NVDA
 cyclical and failing · QBTS no test. If everything passes, something is broken.
 
-Next, not built: the Business and Management questions (AI drafts, the user's edits kept),
-and an overview of holdings by bucket and yield.
+Next, not built: an overview of holdings by bucket and yield.

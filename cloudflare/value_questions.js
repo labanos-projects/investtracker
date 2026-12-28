@@ -20,13 +20,13 @@ import { gemini, parseJson, resolveModel } from './gemini.js';
 
 export const QUESTIONS = [
   { id: 'share', tag: 'Q1', ask: 'Does it have a low share of its market?',
-    brief: 'Name the market the company really competes in, its size in money with the year and who estimated it, and the company\'s share. yes = clearly small share (roughly under 10%) of a market it can realistically win more of. partly = 10-30%, or the share differs a lot between its main markets. no = already dominant, or little left to win.' },
+    brief: 'Name the market the company really competes in, its size in money with the year and who estimated it, and the company\'s share. If it has more than one large business, cover the two largest and say which is which. yes = clearly small share (roughly under 10%) of a market it can realistically win more of. partly = 10-30%, or the share differs a lot between its main markets. no = already dominant, or little left to win.' },
   { id: 'market', tag: 'Q2', ask: 'Is that market large and growing?',
     brief: 'Growth of the MARKET, not of the company: expected yearly rate, period and who estimated it. yes = large and growing clearly faster than the economy (roughly 7% a year or more). partly = growing about as fast as the economy, or large but uneven. no = flat or shrinking.' },
   { id: 'moat', tag: 'Q3', ask: 'Does it have a clear competitive advantage?',
     brief: 'Name the kind of advantage (brand, network effect, switching costs, scale or low cost, patents, regulation), the evidence, and the most serious current threat. yes = strong and likely to last ten years. partly = real but narrow, or under serious attack. no = none, or eroding.' },
   { id: 'owners', tag: 'Q4', ask: 'Do managers act like owners?',
-    brief: 'What the top managers own, what their bonus and share awards are tied to (per-share results and returns on capital, or just size and adjusted profit), recent insider buying or selling on the open market, and dilution. yes = meaningful ownership and pay tied to per-share value. partly = mixed. no = little ownership and pay that rewards size.' },
+    brief: 'Who controls the company (a founder, family or foundation, with its share of capital and votes), what the top managers themselves own, what their bonus and share awards are tied to (per-share results and returns on capital, or just size and adjusted profit), recent insider buying or selling on the open market, and dilution. yes = meaningful ownership and pay tied to per-share value. partly = mixed. no = little ownership and pay that rewards size.' },
   { id: 'drivers', tag: 'Q5', ask: 'Do they understand what drives business value?',
     brief: 'How they decide where money goes: whether they talk about return on capital in letters and calls, the record on acquisitions, whether buybacks happen when shares are cheap, and what heavy investment has returned. yes = clear reasoning and a good record. partly = mixed, or too early to tell. no = poor record or value-destroying deals.' },
 ];
@@ -38,7 +38,10 @@ const WHY_LIMIT = 420;      // characters; php/value_questions.php stores at mos
 const pct = (a, b) => (a != null && b > 0 ? `${(a / b * 100).toFixed(1)}%` : 'n/a');
 const bn = v => (v == null ? 'n/a' : `${(v / 1e9).toFixed(2)}bn`);
 
-/** The company's own figures, as text for the prompt. */
+/**
+ * The company's own figures, as text for the prompt. Yahoo's insider percentage is left out on
+ * purpose: given 5.3% for Novo Nordisk, the model credited it to Novo Holdings, which owns far more.
+ */
 export function figuresText(d) {
   const row = p => `revenue ${bn(p.revenue)}, operating margin ${pct(p.op_income, p.revenue)}, net income ${bn(p.net_income)}, ` +
     `R&D ${pct(p.rd, p.revenue)} of revenue, capex ${pct(p.capex == null ? null : Math.abs(p.capex), p.revenue)}, ` +
@@ -47,7 +50,6 @@ export function figuresText(d) {
     `All in ${d.currency}.`,
     ...d.years.map(y => `FY${y.year}: ${row(y)}${y.shares ? `, shares ${(y.shares / 1e6).toFixed(0)}m` : ''}`),
     `${d.ttm.basis} to ${d.ttm.end}: ${row(d.ttm)}`,
-    `Held by insiders (Yahoo): ${d.insider_own == null ? 'n/a' : `${(d.insider_own * 100).toFixed(1)}%`}`,
   ].join('\n');
 }
 
@@ -60,7 +62,7 @@ Research ONLY ${d.company}. Other companies may share a similar name or ticker: 
 The company's own figures, already checked. Use these and do not replace them with others:
 ${figuresText(d)}
 
-Write exactly five sections, each starting with its tag on a line of its own ([Q1] to [Q5]). At most 110 words per section, plain sentences, concrete figures with their date. Say when something is disputed, is only the company's own claim, or could not be found.
+Write exactly five sections, each starting with its tag on a line of its own ([Q1] to [Q5]). At most 110 words per section, plain sentences, concrete figures with their date. Say when something is disputed, is only the company's own claim, or could not be found. Prefer company filings and reports, regulators, central banks and established press over statistics blogs and stock-screener pages.
 
 ${QUESTIONS.map(q => `[${q.tag}] ${q.ask}\n${q.brief}`).join('\n\n')}`;
 }
@@ -152,7 +154,7 @@ async function structure(d, notes, env, model) {
 
 Use ONLY the notes and the company's own figures below. For each question give:
 - verdict: yes, partly, no, or unknown. Use unknown when the notes do not support a judgement. Never pick "partly" to fill a gap.
-- why: one or two plain sentences, at most 45 words in total. Lead with the fact that decides it, with its number and year. Name the main reason for doubt when there is one. No praise words, no advice to buy or sell, no citation marks.
+- why: one or two plain sentences, at most 45 words in total. Lead with the fact that decides it, with its number and year. Name the main reason for doubt when there is one. Everyday words: write "a year" instead of CAGR, "last 12 months" instead of LTM or TTM, and spell out abbreviations an ordinary investor may not know. No praise words, no advice to buy or sell, no citation marks.
 In "company", give the full name of the company the notes actually describe.
 
 QUESTIONS

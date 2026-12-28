@@ -5,5 +5,5 @@ const run = async s => {
   catch (e) { return [s, { error: e.message }]; }
 };
 const first = await run('GOOGL');            // one Yahoo handshake first
-const rest = await Promise.all(['JYSK.CO', 'NOVO-B.CO', 'ZEAL.CO', 'MLI'].map(run));
+const rest = await Promise.all(['JYSK.CO', 'NOVO-B.CO', 'V', 'QBTS'].map(run));
 for (const [s, r] of [first, ...rest]) console.log(`=== ${s}\n${JSON.stringify(r, null, 1)}`);
