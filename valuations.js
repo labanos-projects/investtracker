@@ -214,6 +214,22 @@ const FLAG_TEXT = {
     'The base case exits above today’s multiple, so it assumes a re-rating on top of growth.',
   exit_multiple_ignores_margin_expansion:
     'The base case expands operating margin AND still exits near today’s multiple. Today’s multiple is high partly because earnings are depressed, so this counts the same recovery twice.',
+  no_observed_pe_range:
+    'No five-year P/E range was found, so nothing has confirmed the exit multiple.',
+  acquirer_check_failed:
+    'Could not check whether this company keeps buying others. If it does, this method undervalues it: regenerate.',
+  acquirer_multiple_above_ceiling:
+    'The base case exits at a higher multiple than the observed one, so part of the value is a re-rating.',
+  acquirer_no_multiple_range:
+    'No range of multiples was found, so the exit multiple rests on today’s alone.',
+  acquirer_margin_leap:
+    'The base case needs a much higher margin than the accounts show today. Most of the value rests on that improvement.',
+  acquirer_high_debt:
+    'Net debt ends above four times profit in the base case, so the purchases assumed may need new shares.',
+  acquirer_future_deals:
+    'More than a third of the base value comes from purchases that have not been made yet.',
+  acquirer_outside_owners_unknown:
+    'Co-owners of the subsidiaries may be entitled to part of the profit. Their share was not found, so none is deducted.',
   baseline_year_stale:
     'The last full fiscal year is 9+ months old — results reported since it closed are not in the baseline.',
 };
@@ -316,6 +332,14 @@ function ValuationQualityBanner({ model, pageCurrency }) {
                   baseline P/E {diag.baseline_pe}x vs market {Number(diag.market_pe).toFixed(1)}x
                 </div>
               )}
+              {diag.method === 'acquirer' && (
+                <div className="text-[10px] text-gray-500 mono">
+                  EV/EBITA today {diag.ev_ebita_today != null ? `${diag.ev_ebita_today}x` : 'n/a'}
+                  {diag.ev_ebita_range ? ` · ${diag.ev_ebita_range.basis === 'own' ? 'own 5-year' : 'peers today,'} median ${diag.ev_ebita_range.median}x` : ''}
+                  {diag.ev_ebita_peers?.length > 0 && ` (${diag.ev_ebita_peers.map(p => `${p.symbol} ${p.multiple}x`).join(', ')})`}
+                  {diag.base_multiple_ceiling != null ? ` · base ceiling ${diag.base_multiple_ceiling}x` : ''}
+                </div>
+              )}
               {diag.margin_adjusted_ceiling != null && (
                 <div className="text-[10px] text-gray-500 mono">
                   exit multiple ceiling {diag.margin_adjusted_ceiling}x after {diag.margin_uplift}x margin uplift
@@ -383,6 +407,9 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
       return newModel;
     });
   };
+
+  const handleBasisChange = (field, value) =>
+    setModel(prev => ({ ...prev, basis: { ...prev.basis, [field]: value } }));
 
   const handleSave = async () => {
     setSaving(true);
@@ -521,13 +548,16 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
   const y0 = (model.actuals || []).find(a => a.label === 'Y0');
   if (!y0 || !model.scenarios?.length) return null;
 
+  // A company that keeps buying others has its own method (acquirer_engine.js).
+  const basis = model.basis?.method === 'acquirer' ? model.basis : null;
+
   // Per-scenario calculations
   const sdMap = {};
   let blendedFV = 0, blendedWt = 0;
   for (const sc of model.scenarios) {
-    const proj = projectScenario(sc, y0);
-    const { fv, buyTarget, termEPS } = calcScenarioFV(sc, proj);
-    sdMap[sc.scenario] = { sc, proj, fv, buyTarget, termEPS };
+    const proj = basis ? projectAcquirer(sc, basis) : projectScenario(sc, y0);
+    const { fv, buyTarget } = basis ? calcAcquirerFV(sc, proj, basis) : calcScenarioFV(sc, proj);
+    sdMap[sc.scenario] = { sc, proj, fv, buyTarget };
     blendedFV += fv * Number(sc.scenario_weight);
     blendedWt += Number(sc.scenario_weight);
   }
@@ -563,7 +593,7 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
   const f2 = v => v == null ? '—' : v.toLocaleString('en', {minimumFractionDigits:2, maximumFractionDigits:2});
   const fv_fmt = v => v == null ? '—' : (v >= 100 ? f0(v) : f2(v));
   const pct_fmt = v => v == null ? '—' : `${v >= 0 ? '+' : ''}${(v*100).toFixed(1)}%`;
-  const rev_fmt = v => v >= 1e6 ? `${(v/1e6).toFixed(1)}T` : v >= 1e3 ? `${(v/1e3).toFixed(0)}B` : `${v.toFixed(0)}M`;
+  const rev_fmt = v => v >= 1e6 ? `${(v/1e6).toFixed(1)}T` : v >= 1e3 ? `${(v/1e3).toFixed(v < 1e4 ? 1 : 0)}B` : `${v.toFixed(0)}M`;
   const p_fmt   = v => v == null || isNaN(v) ? '—' : `${(v*100).toFixed(1)}%`;
 
 
@@ -648,17 +678,24 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
       {editMode && (
         <div className="bg-white rounded-xl border border-gray-100 shadow-sm mb-2">
           <button onClick={() => setShowActuals(s => !s)} className="w-full text-left px-4 py-3 text-[12px] font-semibold text-gray-700 hover:bg-gray-50 flex justify-between items-center">
-            <span>Edit Y0 Baseline Actuals</span>
+            <span>{basis ? 'Edit starting figures (last 12 months)' : 'Edit Y0 Baseline Actuals'}</span>
             <span className={`transition-transform transform ${showActuals ? 'rotate-180' : ''}`}>▼</span>
           </button>
           {showActuals && y0 && (
             <div className="px-4 pb-3 border-t border-gray-100">
-              <div className="grid grid-cols-2 gap-2 pt-2">
+              {basis ? <div className="grid grid-cols-2 gap-2 pt-2">
+                <EditableField label="Revenue" value={basis.revenue} onChange={v => handleBasisChange('revenue', v)} />
+                <EditableField label="Profit before write-downs" value={basis.ebita} onChange={v => handleBasisChange('ebita', v)} />
+                <EditableField label="Net debt" value={basis.net_debt} onChange={v => handleBasisChange('net_debt', v)} />
+                <EditableField label="Shares" value={basis.shares} onChange={v => handleBasisChange('shares', v)} />
+                <EditableField label="Co-owners' share" value={basis.outside_share} isPct={true} onChange={v => handleBasisChange('outside_share', v)} />
+                <EditableField label="Interest rate" value={basis.interest_rate} isPct={true} onChange={v => handleBasisChange('interest_rate', v)} />
+              </div> : <div className="grid grid-cols-2 gap-2 pt-2">
                 <EditableField label="Revenue" value={y0.revenue} onChange={v => handleActualsChange('revenue', v)} />
                 <EditableField label="Gross Profit" value={y0.gross_profit} onChange={v => handleActualsChange('gross_profit', v)} />
                 <EditableField label="Op. Income" value={y0.op_income} onChange={v => handleActualsChange('op_income', v)} />
                 <EditableField label="Shares" value={y0.shares} onChange={v => handleActualsChange('shares', v)} />
-              </div>
+              </div>}
             </div>
           )}
         </div>
@@ -686,6 +723,15 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
           </div>
         </div>
       </div>
+
+      {basis && (
+        <div className="bg-white rounded-xl border border-gray-100 shadow-sm px-4 py-2.5 mb-2 text-[11px] text-gray-500 leading-relaxed">
+          <span className="font-semibold text-gray-700">Valued as a company that keeps buying others.</span>{' '}
+          Profit is counted before the write-downs of what it bought ({p_fmt(basis.ebita / basis.revenue)} of sales in the 12 months to {basis.as_of}).
+          Net debt of {rev_fmt(Number(basis.net_debt))} is subtracted, and new purchases add debt as well as profit.
+          {Number(basis.outside_share) > 0 && ` ${p_fmt(basis.outside_share)} of the profit is left out, as it belongs to co-owners of the subsidiaries.`}
+        </div>
+      )}
 
       {/* ── Scenario cards ── */}
       <div className="grid grid-cols-3 gap-2 mb-1">
@@ -740,16 +786,44 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
 
             {/* Assumptions chips */}
             <div className="grid grid-cols-3 border-b border-gray-100">
-                <EditableField label="Rev Growth" value={sc.rev_growth} isPct={true} onChange={v => handleScenarioChange('rev_growth', v)} />
-                <EditableField label="Target GM"  value={sc.tgt_gm}     isPct={true} onChange={v => handleScenarioChange('tgt_gm', v)} />
-                <EditableField label="Target OM"  value={sc.tgt_om}     isPct={true} onChange={v => handleScenarioChange('tgt_om', v)} />
-                <EditableField label="Op→Net"     value={sc.op_conv}    isPct={true} onChange={v => handleScenarioChange('op_conv', v)} />
+                <EditableField label={basis ? 'Organic growth' : 'Rev Growth'} value={sc.rev_growth} isPct={true} onChange={v => handleScenarioChange('rev_growth', v)} />
+                {!basis && <EditableField label="Target GM"  value={sc.tgt_gm}     isPct={true} onChange={v => handleScenarioChange('tgt_gm', v)} />}
+                <EditableField label={basis ? 'Target margin' : 'Target OM'}  value={sc.tgt_om}     isPct={true} onChange={v => handleScenarioChange('tgt_om', v)} />
+                {basis && <EditableField label="Purchases/yr (M)" value={Math.round(sc.acq_spend)} onChange={v => handleScenarioChange('acq_spend', v)} />}
+                {basis && <EditableField label="Price paid (× profit)" value={Number(sc.acq_multiple)} onChange={v => handleScenarioChange('acq_multiple', v)} />}
+                <EditableField label={basis ? 'Kept after tax' : 'Op→Net'}     value={sc.op_conv}    isPct={true} onChange={v => handleScenarioChange('op_conv', v)} />
                 <EditableField label="Shr Δ/yr"   value={sc.shr_chg}    isPct={true} onChange={v => handleScenarioChange('shr_chg', v)} />
                 <EditableField label="Discount"   value={sc.disc_rt}    isPct={true} onChange={v => handleScenarioChange('disc_rt', v)} />
             </div>
 
+            {basis && (
+              <div className="px-3 py-2 border-b border-gray-100 text-[11px] text-gray-500">
+                Without any new purchases: <span className="mono font-semibold text-gray-800">{fv_fmt(acquirerOwnedFV(sc, basis))}</span> per share.
+                {' '}Exit at <span className="mono">{(sc.multiples || []).reduce((a, m) => a + m.multiple * m.weight, 0).toFixed(1)}×</span> profit.
+              </div>
+            )}
+
             {/* Projection table */}
-            <table className="w-full text-[11px]">
+            {basis ? <table className="w-full text-[11px]">
+              <thead>
+                <tr className="border-b border-gray-100 text-gray-400 text-[10px] uppercase tracking-wide">
+                  <th className="px-3 py-2 text-left font-medium">Year</th>
+                  {['Revenue', 'Margin', 'Profit*', 'Net debt'].map(h => <th key={h} className="px-3 py-2 text-right font-medium">{h}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {proj.map(row => (
+                  <tr key={row.year} className="border-b border-gray-50 hover:bg-gray-50">
+                    <td className="px-3 py-1.5 text-gray-500 font-semibold">Y+{row.year}</td>
+                    <td className="px-3 py-1.5 text-right mono text-gray-700">{rev_fmt(row.rev)}</td>
+                    <td className="px-3 py-1.5 text-right mono text-gray-500">{p_fmt(row.om)}</td>
+                    <td className="px-3 py-1.5 text-right mono text-gray-700">{rev_fmt(row.ebita)}</td>
+                    <td className="px-3 py-1.5 text-right mono text-gray-700">{rev_fmt(row.net_debt)}</td>
+                  </tr>
+                ))}
+                <tr><td colSpan="5" className="px-3 py-1.5 text-[10px] text-gray-400">* before write-downs of purchased companies, with that year’s purchases counted in full</td></tr>
+              </tbody>
+            </table> : <table className="w-full text-[11px]">
               <thead>
                 <tr className="border-b border-gray-100 text-gray-400 text-[10px] uppercase tracking-wide">
                   <th className="px-3 py-2 text-left font-medium">Year</th>
@@ -772,7 +846,7 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table>}
 
             {/* Model notes */}
             {editMode ? (

@@ -24,6 +24,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { resolveValuationInputs } from './valuation_data.js';
+import { resolveValueInputs } from './value_data.js';
+import { isSerialAcquirer, generateAcquirer } from './valuation_acquirer.js';
 import { cachedValue, TTL, resetStats, statsSnapshot } from './screener_cache.js';
 import { gemini, resolveModel } from './gemini.js';
 
@@ -429,6 +431,9 @@ export async function generateValuation(symbol, env, { currentPrice = null, port
   const timed = (name, p) => { const s = Date.now(); return p.finally(() => { timing[name] = Date.now() - s; }); };
 
   const inputs = await timed('data_ms', resolveValuationInputs(symbol, env, refresh));
+  // Amortisation, acquisitions and debt. After the line above, not beside it: both
+  // need Yahoo's summary, and the second call then finds it in the cache.
+  const profile = await timed('profile_ms', resolveValueInputs(symbol, refresh).catch(() => null));
   onStage('data', { company: inputs.company, years: inputs.history.map(r => r.fiscal_year) });
   const flags = [];
 
@@ -452,6 +457,13 @@ export async function generateValuation(symbol, env, { currentPrice = null, port
     };
   }
   if (inputs.reconciliation.status === 'warn') flags.push('share_count_drift');
+
+  // Companies that keep buying others are valued on profit before the
+  // write-downs of what they bought, less net debt. See valuation_acquirer.js.
+  if (profile && isSerialAcquirer(profile)) {
+    return generateAcquirer(profile, inputs, env, { portfolioId, refresh, model, gate, onStage, timed, timing, t0 });
+  }
+  if (!profile) flags.push('acquirer_check_failed');
 
   // The caller's go-ahead (a verified login) before any paid AI call.
   await gate;

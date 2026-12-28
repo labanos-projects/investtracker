@@ -25,7 +25,7 @@ require reading the XBRL parser and vice versa.
 | Any `*.js` at the repo root, `index.html` | [docs/FRONTEND.md](docs/FRONTEND.md) |
 | `php/**`, the schema, auth | [docs/BACKEND.md](docs/BACKEND.md) |
 | `cloudflare/screener_*.js` | [docs/SCREENER.md](docs/SCREENER.md) |
-| `cloudflare/valuation_*.js` | [docs/VALUATION.md](docs/VALUATION.md) |
+| `cloudflare/valuation_*.js`, `acquirer_engine.js` | [docs/VALUATION.md](docs/VALUATION.md) |
 | `value.js`, `value_questions.js`, `value_overview.js`, `value_engine.js`, `cloudflare/value_*.js` | [docs/VALUE_VIEW.md](docs/VALUE_VIEW.md) |
 | Anything that fetches fundamentals (EDGAR, Yahoo, Gemini, caching) | [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) |
 | Adding or calling an endpoint | [docs/API.md](docs/API.md) |
@@ -100,6 +100,7 @@ Three independently deployed components:
 ├── chart.js                # StockChart + PortfolioChart React components
 ├── insights.js             # PieChart + InsightsPanel (portfolio allocation)
 ├── valuations.js           # NewsPanel + ValuationPanel (DCF model UI)
+├── acquirer_engine.js      # Valuation maths for companies that keep buying others (plain JS)
 ├── value_engine.js         # Value 3.0: buckets and maths (plain JS, no React)
 ├── value_questions.js      # Business and Management questions in the Value 3.0 section
 ├── value_overview.js       # The Value tab: holdings and watchlists by bucket and yield
@@ -125,6 +126,7 @@ Three independently deployed components:
 │   │                       # detection + market reconciliation gate
 │   ├── valuation_model.js  # DCF orchestrator — grounded research, then
 │   │                       # structured assumptions, then sanity flags
+│   ├── valuation_acquirer.js # The valuation of companies that keep buying others
 │   ├── value_questions.js  # AI drafts for the Business and Management questions
 │   ├── value_data.js       # Figures for the Value 3.0 view (Yahoo only)
 │   ├── wrangler.toml       # Wrangler config (worker name: yf-proxy)

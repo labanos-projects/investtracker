@@ -226,6 +226,43 @@ What happens now:
 - Below that threshold, `no_observed_pe_range` is flagged and the model saves as
   `warn`.
 
+### Companies that keep buying others (`valuation_acquirer.js`)
+
+Added 2026-12-28 for CHAPTERS (CHG.DE), where the standard method gave a bull case around €34 at a
+€55 price. Earnings × P/E fails there three ways: write-downs of purchased companies are 28% of
+revenue, a loss leaves no P/E to anchor on, and growth is bought but its cost was nowhere.
+
+- **Who:** `isSerialAcquirer()`, the same rule as `valueAcquirer()` in the Value 3.0 view (CHG, CSU,
+  ROP yes; Lifco, Broadcom, Nvidia no). Everyone else runs the standard method, unchanged. If the
+  check itself fails, the standard method runs with the flag `acquirer_check_failed`.
+- **Start:** the last 12 months from `value_data.js` (Yahoo), not the last fiscal year. Profit is
+  EBITA: operating profit before amortisation. Depreciation and stock pay stay costs.
+- **Projection:** `rev_growth` is ORGANIC only. `acq_spend` (millions a year) buys profit at
+  `acq_multiple` and is added to net debt; profit after interest and tax pays debt down.
+- **Value:** year-5 EBITA × EV/EBITA exit multiple, less net debt, per share, discounted. The part
+  that belongs to co-owners of subsidiaries (`outside_share`) is left out.
+- **Ceiling for the base multiple:** the lower of the company's own five-year median and today's multiple deflated by the margin gain. When own profit is near zero, the
+  median of comparable acquirers TODAY, computed live (`livePeers()`); under three → refuse.
+- **Never ask the AI for peers' multiples.** In the first real run (2026-12-28) it gave Constellation
+  28-34x while it traded at 12.2x, and so allowed CHG an exit at 24x.
+- **The maths exists twice**, in `acquirer_engine.js` (browser) and `valuation_acquirer.js`;
+  `tests/acquirer.test.mjs` fails when they differ. Change both.
+- Stored in `valuation_models.basis` (NULL = standard method) and `valuation_scenarios.acq_spend` /
+  `acq_multiple`.
+
+| Flag | Fires when |
+|---|---|
+| `acquirer_margin_leap` | base target margin more than 1.5× today's |
+| `acquirer_future_deals` | over a third of base value is purchases not made yet |
+| `acquirer_high_debt` | base net debt in year 5 above 4× EBITA |
+| `acquirer_multiple_above_ceiling` | base exit multiple above the ceiling |
+| `acquirer_no_multiple_range` | no range found, only today's multiple |
+| `acquirer_outside_owners_unknown` | co-owners' share not found, none deducted |
+
+Weak spots: Yahoo's amortisation includes software built in-house, which is a real cost; the write-downs
+save no tax here; spending is the same amount every year; and for CHG nearly all value rests on a margin the accounts
+do not show yet (2% before write-downs, against a much higher adjusted figure from the company).
+
 ### Two Gemini passes
 
 Same shape as the screener — see [DATA_SOURCES.md](DATA_SOURCES.md) for why, and
