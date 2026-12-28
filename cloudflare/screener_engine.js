@@ -191,7 +191,7 @@ export function computeQuantCriteria(m) {
       ? 'No ROIC data'
       : cashBasis
         ? `Cash ROIC ${pct(roic)} (FCF ÷ invested capital) — earnings basis is negative`
-        : `ROIC ${pct(roic)} (3yr avg)`,
+        : `ROIC ${pct(roic)} (latest year)`,
     src('roic'));
 
   const rg = val('rev_cagr');
