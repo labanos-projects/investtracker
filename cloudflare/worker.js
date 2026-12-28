@@ -68,10 +68,13 @@
 // v29 – both AI endpoints check the login while the filings load instead of
 //       before (the valuation endpoint never checked it at all until saving),
 //       and ?stream=1 reports each part as it lands. See respondStaged().
+// v31 – ?value_questions=SYMBOL : AI drafts for the Business and Management
+//       questions of the Value 3.0 view. See value_questions.js.
 // v30 – ?value_view=SYMBOL : the figures behind the Value 3.0 view. See value_data.js.
 import { scoreTicker } from './screener_score.js';
 import { yahooSummary } from './screener_data.js';
 import { resolveValueInputs } from './value_data.js';
+import { draftQuestions } from './value_questions.js';
 import { generateValuation } from './valuation_model.js';
 import { ALLOWED_MODELS } from './gemini.js';
 import { companyNews } from './news.js';
@@ -318,6 +321,33 @@ export default {
       } catch (e) {
         return json(502, { error: String(e.message || e) });
       }
+    }
+
+    // ── Value 3.0 view: ?value_questions=SYMBOL ──────────────────────────────────────────
+    // The draft is shared by all users, like a screener score; a user's own answers are
+    // stored apart from it, so a new draft can never overwrite them.
+    const questionsSym = url.searchParams.get('value_questions');
+    if (questionsSym) {
+      const json = (status, body) => new Response(JSON.stringify(body), {
+        status, headers: { 'Content-Type': 'application/json', ...corsHeaders },
+      });
+      const authHeader = request.headers.get('Authorization') || '';
+      if (!authHeader.startsWith('Bearer ')) return json(401, { error: 'Authentication required', code: 'no_token' });
+      const trial = trialParams(url);
+      if (trial.error) return json(400, { error: trial.error });
+
+      return respondStaged(url, ctx, corsHeaders, authHeader, async (gate, onStage) => {
+        const { draft, diagnostics } = await draftQuestions(questionsSym.toUpperCase().trim(), env, {
+          model: trial.model, refresh: url.searchParams.get('refresh') === '1', gate, onStage,
+        });
+        if (trial.dry) return { status: 200, body: { dry_run: true, persisted: false, draft, diagnostics } };
+        const saved = await fetch(`${API_BASE}value_questions.php`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': authHeader },
+          body: JSON.stringify({ draft }),
+        }).catch(() => null);
+        return { status: 200, body: { persisted: !!saved?.ok, persist_status: saved?.status ?? null, draft, diagnostics } };
+      });
     }
 
     // ── News endpoint ─────────────────────────────────────────────────────────────────────

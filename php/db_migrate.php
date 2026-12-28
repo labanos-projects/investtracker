@@ -308,6 +308,22 @@ function apply_migrations($pdo) {
         updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (user_id, ticker)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // 18. value_drafts — AI drafts for the Business and Management questions, shared like screener
+    //     scores; value_answers — a user's own answers. Apart, so a new draft can't overwrite an answer.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS value_drafts (
+        symbol      VARCHAR(30) NOT NULL PRIMARY KEY COMMENT 'Yahoo symbol, as in the Worker',
+        draft       MEDIUMTEXT NOT NULL COMMENT 'JSON, see cloudflare/value_questions.js',
+        updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS value_answers (
+        user_id     INT NOT NULL,
+        ticker      VARCHAR(30) NOT NULL,
+        question    VARCHAR(20) NOT NULL,
+        verdict     VARCHAR(10) NOT NULL,
+        note        TEXT NULL,
+        updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, ticker, question)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     // First run only: everyone who could log in before keeps access — a users row with a
     // real password hash (Cellar-only rows copied over have '!cellar-only' and stay out) —
     // and the admin address becomes admin. Never runs again once a member exists.

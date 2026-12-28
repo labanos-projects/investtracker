@@ -101,6 +101,11 @@ export async function gemini(env, o) {
     // so truncation reports itself as truncation rather than as bad JSON.
     finishReason: cand?.finishReason || null,
     sources: (gm.groundingChunks || []).map(c => c.web?.uri).filter(Boolean).slice(0, 8),
+    // Which page backs which passage; `sources` above is only the addresses.
+    grounding: {
+      chunks: (gm.groundingChunks || []).map(c => ({ uri: c.web?.uri || null, title: c.web?.title || '' })),
+      supports: (gm.groundingSupports || []).map(s => ({ text: s.segment?.text || '', chunks: s.groundingChunkIndices || [] })),
+    },
     searchQueries: gm.webSearchQueries || [],
     usage: d.usageMetadata ? {
       input: d.usageMetadata.promptTokenCount ?? null,
