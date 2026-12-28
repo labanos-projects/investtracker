@@ -173,3 +173,23 @@ function valueFacts(d, bucket) {
       : join(t.capex !== null && `Capex ${p(t.capex)} of sales`, rd !== null && `R&D ${p(rd)}`),
   };
 }
+
+/**
+ * The view with the user's own choices applied: `mine` is {bucket, growth, margin},
+ * null = automatic. The company page and the overview both use this, so they cannot
+ * show different yields for the same company.
+ */
+function valueResolve(d, mine) {
+  const auto = valueBucket(d);
+  const bucket = VALUE_BUCKETS[mine?.bucket] ? mine.bucket : auto;
+  const start = valueStart(d, bucket);
+  const growth = mine?.growth ?? start.growth, margin = mine?.margin ?? start.margin;
+  return { auto, bucket, start, growth, margin, view: valueView(d, bucket, { growth, margin }) };
+}
+
+/** Best yield first; companies without a price test after the rest, by name. */
+function valueByYield(a, b) {
+  const ya = a.view?.earnYield ?? null, yb = b.view?.earnYield ?? null;
+  if (ya === null || yb === null) return ya === yb ? a.name.localeCompare(b.name) : ya === null ? 1 : -1;
+  return yb - ya;
+}

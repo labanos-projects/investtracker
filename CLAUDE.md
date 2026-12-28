@@ -26,7 +26,7 @@ require reading the XBRL parser and vice versa.
 | `php/**`, the schema, auth | [docs/BACKEND.md](docs/BACKEND.md) |
 | `cloudflare/screener_*.js` | [docs/SCREENER.md](docs/SCREENER.md) |
 | `cloudflare/valuation_*.js` | [docs/VALUATION.md](docs/VALUATION.md) |
-| `value.js`, `value_questions.js`, `value_engine.js`, `cloudflare/value_*.js` | [docs/VALUE_VIEW.md](docs/VALUE_VIEW.md) |
+| `value.js`, `value_questions.js`, `value_overview.js`, `value_engine.js`, `cloudflare/value_*.js` | [docs/VALUE_VIEW.md](docs/VALUE_VIEW.md) |
 | Anything that fetches fundamentals (EDGAR, Yahoo, Gemini, caching) | [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) |
 | Adding or calling an endpoint | [docs/API.md](docs/API.md) |
 
@@ -102,6 +102,7 @@ Three independently deployed components:
 ├── valuations.js           # NewsPanel + ValuationPanel (DCF model UI)
 ├── value_engine.js         # Value 3.0: buckets and maths (plain JS, no React)
 ├── value_questions.js      # Business and Management questions in the Value 3.0 section
+├── value_overview.js       # The Value tab: holdings and watchlists by bucket and yield
 ├── value.js                # ValuePanel — the Value 3.0 section on the company page
 ├── tests/                  # node --test tests/*.test.mjs
 ├── watchlist.js            # WatchlistView, WatchlistItemRow, WatchlistAddModal
@@ -153,6 +154,7 @@ Three independently deployed components:
 │   ├── watchlist_items.php # Watchlist item CRUD (ticker, target_price, note)
 │   ├── value_views.php     # The user's own choices in the Value 3.0 view
 │   ├── value_questions.php # AI drafts + the user's own Business/Management answers
+│   ├── value_overview.php  # Lists, choices and answers for the Value tab
 │   ├── screener.php        # Screener result CRUD
 │   ├── quotes.php          # Last known quote per symbol (fallback when the Worker fails)
 │   └── sql.php             # Admin SQL proxy for Claude (Bearer-auth, blocks DDL)

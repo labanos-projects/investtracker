@@ -8,8 +8,8 @@ import vm from 'node:vm';
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(new URL('../value_engine.js', import.meta.url), 'utf8') +
-  ';this.e = { valueBucket, valueStart, valueView, valueWarnings, valueFacts }', ctx);
-const { valueBucket, valueStart, valueView, valueWarnings, valueFacts } = ctx.e;
+  ';this.e = { valueBucket, valueStart, valueView, valueWarnings, valueFacts, valueResolve, valueByYield }', ctx);
+const { valueBucket, valueStart, valueView, valueWarnings, valueFacts, valueResolve, valueByYield } = ctx.e;
 
 const company = (o) => ({
   industry: 'Software - Infrastructure', currency: 'USD', reporting_currency: 'USD', notes: [],
@@ -96,4 +96,13 @@ test('facts behind the questions: falling share count reads as falling, missing 
   assert.equal(f.drivers, 'Capex 34% of sales · R&D 16%');
   const bare = valueFacts(company({ ttm: { revenue: null, op_income: null }, years: [[2025, null, null]] }), 'bank');
   assert.equal(bare.share, null); assert.equal(bare.owners, null); assert.equal(bare.market, null);
+});
+
+test('own choices win one by one, and rows without a test sort last', () => {
+  const d = company({ ttm: { revenue: 12, gross: 10, op_income: 6 }, years: [[2023, 10, 5], [2024, 11, 5.5], [2025, 12, 6]] });
+  const auto = valueResolve(d, null), own = valueResolve(d, { bucket: null, growth: null, margin: 25 });
+  assert.equal(auto.bucket, 'compounder'); assert.equal(own.growth, auto.growth); about(own.view.earnYield, auto.view.earnYield / 2);
+  assert.equal(valueResolve(d, { bucket: 'cyclical', growth: null, margin: null }).growth, 0);
+  const rows = [['B', null], ['C', 4], ['A', null], ['D', 9]].map(([name, y]) => ({ name, view: { earnYield: y } })).sort(valueByYield);
+  assert.equal(rows.map(r => r.name).join(''), 'DCAB');
 });

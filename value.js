@@ -92,12 +92,7 @@ function ValuePanel({ ticker, yhTicker, user }) {
       <button onClick={() => setAttempt(a => a + 1)} className="text-blue-500 font-medium hover:underline">Try again</button>
     </div>);
 
-  const auto   = valueBucket(data);
-  const bucket = VALUE_BUCKETS[mine.bucket] ? mine.bucket : auto;
-  const start  = valueStart(data, bucket);
-  const growth = mine.growth ?? start.growth;
-  const margin = mine.margin ?? start.margin;
-  const v      = valueView(data, bucket, { growth, margin });
+  const { auto, bucket, start, growth, margin, view: v } = valueResolve(data, mine);
   const tone   = VALUE_TONE[v.verdict];
   const warnings = valueWarnings(data, bucket, v);
   const isBank = bucket === 'bank', isEarly = bucket === 'early';

@@ -55,6 +55,7 @@ All endpoints return JSON. Every endpoint except `auth.php`, `account.php`, `int
 | `quotes.php` | POST | `[{symbol, price, chgPct, quoteTime, tz, source}]` | Store live quotes (newer quote time wins) |
 | `value_views.php` | GET | `?ticker=X` | The user's own bucket, growth and margin for the Value 3.0 view, or `null` |
 | `value_views.php` | POST | `{ticker, bucket, growth, margin}` | Save them; `null` = automatic, all three `null` deletes the row |
+| `value_overview.php` | GET | | `{lists, views, answers, drafts}`: every open holding and watchlist company, with the user's Value 3.0 choices and answers |
 | `value_questions.php` | GET | `?ticker=X&symbol=Y` | `{draft, answers}`: the shared AI draft for the Yahoo symbol, and the user's own answers for the ticker |
 | `value_questions.php` | POST | `{ticker, question, verdict, note}` | Save an own answer; `verdict: null` removes it |
 | `value_questions.php` | POST | `{draft}` | Store a draft (called by the Worker) |

@@ -1,7 +1,7 @@
 # Value 3.0 view
 
 > Part of the InvestTracker agent context. Start at [CLAUDE.md](../CLAUDE.md).
-> **Read this when:** changing `value.js`, `value_questions.js`, `value_engine.js`, `cloudflare/value_data.js`,
+> **Read this when:** changing `value.js`, `value_questions.js`, `value_overview.js`, `value_engine.js`, `cloudflare/value_data.js`,
 > `cloudflare/value_questions.js`, `php/value_views.php` or `php/value_questions.php`.
 
 The third way to look at a company, beside the screener (can it multibag?) and the
@@ -19,6 +19,7 @@ test are ours. Peter approved the five buckets on 2026-12-28.
 | AI drafts for the five questions, login needed | `cloudflare/value_questions.js` via `?value_questions=SYMBOL` |
 | The questions on the company page | `value_questions.js` (loaded before `value.js`) |
 | Drafts (shared) and the user's own answers (private) | `php/value_questions.php`, tables `value_drafts` and `value_answers` |
+| The overview (the Value tab) | `value_overview.js`, lists and answers from `php/value_overview.php` |
 | The user's own bucket, growth and margin | `php/value_views.php`, table `value_views`; NULL = automatic |
 
 ## Buckets (first match wins, `valueBucket()`)
@@ -57,6 +58,18 @@ act like owners? Do they understand what drives value? Price, the sixth, is the 
 - Try it without saving: `?value_questions=SYMBOL&dry=1` with a login. `diagnostics.notes` holds
   the research behind each answer.
 
+## The overview
+
+All holdings and watchlist companies by bucket, best yield first. Lists can be switched on and
+off; the first visit shows the open portfolio and the watchlists.
+
+- `valueResolve()` applies the user's choices for both the company page and the overview, so the
+  two can't show different yields.
+- One Worker call per company: the first alone (one Yahoo handshake), then three at a time, and one
+  retry for what failed. A burst gets 429. Figures are kept in the browser for six hours.
+- A yield can rest on a margin the company has never earned (ServiceNow: 35% against 10%). The row
+  says so when the difference is five points or more.
+
 ## Traps
 
 - **Net income is not earnings power.** Alphabet's last twelve months were $236bn, of which
@@ -76,4 +89,3 @@ act like owners? Do they understand what drives value? Price, the sixth, is the 
 GOOGL ~5.1% (on the line) · NET ~1.2% · V ~4.1% · MLI ~7.1% · JYSK ~8.1% · TSM and NVDA
 cyclical and failing · QBTS no test. If everything passes, something is broken.
 
-Next, not built: an overview of holdings by bucket and yield.
