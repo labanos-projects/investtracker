@@ -202,7 +202,8 @@ except `diagnostics.ai.search_queries: 0`. It remains behind `?onepass=1` for
 re-measuring a future model.
 
 **Comparing models without touching stored data:** both AI endpoints accept
-`?model=` (allowlist in `gemini.js`), `?onepass=1` (screener) and `?dry=1`. Any
+`?model=` (allowlist in `gemini.js`), `?onepass=1` and `?split=1` (screener: research in two parallel calls,
+unmeasured) and `?dry=1`. Any
 of them makes the run a trial — returned, never saved. Research cache keys
 include the model, so a trial never receives the other model's cached answer.
 
@@ -216,6 +217,17 @@ Two schema traps, both found in production:
   `Unterminated string in JSON at position 22419` — an error about the symptom,
   three layers from the cause. Surface `finishReason` so truncation reports
   itself as truncation.
+
+## Fetch order
+
+`fetchUpstreams()` in `screener_data.js` starts both engines: the Yahoo crumb first, then the
+SEC ticker map, Yahoo summary and Yahoo timeseries side by side, then EDGAR (which needs the
+company name from the summary). `companyFacts()` keeps only the XBRL tags the engines list,
+so **a new tag must be added to `TAGS` or `VALUATION_ONLY_TAGS` there and the `edgar:v2:` key
+bumped**, or it reads as missing.
+
+`diagnostics.timing` on both engines says where the time went: `data_ms`, `research_ms`,
+`structure_ms`. The two AI passes are most of it.
 
 ## Caching (`screener_cache.js`)
 

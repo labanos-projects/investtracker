@@ -345,6 +345,12 @@ function ValuationQualityBanner({ model, pageCurrency }) {
   );
 }
 
+const VALUATION_STEPS = [
+  ['data',     'Filed results and market data'],
+  ['research', 'AI research on guidance, consensus and multiples'],
+  ['done',     'Building the bear, base and bull cases'],
+];
+
 // ─── ValuationPanel component ─────────────────────────────────────────
 //
 // `ticker` and `yhTicker` are not interchangeable and the panel needs both.
@@ -360,6 +366,7 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
   const [expanded,   setExpanded]  = useState(false);
   const [activeTab,  setActiveTab] = useState('base');
   const [generating, setGenerating]= useState(false);
+  const [reached,    setReached]   = useState([]);
   const [genError,   setGenError]  = useState(null);
   const [editMode,   setEditMode]  = useState(false);
   const [originalModel, setOriginalModel] = useState(null);
@@ -452,6 +459,7 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
     const token = localStorage.getItem('auth_token');
     if (!token) { onRequireLogin(() => generateValuation()); return; }
     setGenerating(true);
+    setReached([]);
     setGenError(null);
     try {
       const params = new URLSearchParams({
@@ -465,18 +473,16 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
         portfolio_id:       portfolioId,
         current_price:      currentPrice || 0,
       });
-      const res = await fetch(`${WORKER_URL}?${params}`, {
+      const { ok, data } = await fetchStaged(`${WORKER_URL}?${params}`, {
         headers: { 'Authorization': `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) {
+      }, stage => setReached(prev => [...prev, stage]));
+      if (!ok || data.error) {
         // A 422 means the inputs failed to reconcile with the market and
         // nothing was saved. The reason is the useful part — show it whole
         // rather than collapsing it to "Generation failed".
         setGenError(data.error || 'Generation failed');
       } else {
         // Reload model from DB
-        await new Promise(r => setTimeout(r, 400));
         loadModel();
       }
     } catch (e) {
@@ -506,6 +512,7 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
               ? <><span className="animate-spin inline-block w-3 h-3 border border-white border-t-transparent rounded-full"></span> Generating…</>
               : '✦ Generate with AI'}
           </button>
+          {generating && <div className="mt-3"><StagedProgress steps={VALUATION_STEPS} reached={reached} /></div>}
         </div>
       </div>
     );
@@ -631,6 +638,8 @@ function ValuationPanel({ ticker, yhTicker, portfolioId, currentPrice, currency,
           <span className="text-[10px] text-gray-400">{model.model_date}</span>
         </div>
       </div>
+
+      {generating && <div className="mb-2"><StagedProgress steps={VALUATION_STEPS} reached={reached} /></div>}
 
       {/* ── Provenance / sanity banner — above the number it qualifies ── */}
       <ValuationQualityBanner model={model} pageCurrency={currency} />

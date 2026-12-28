@@ -30,6 +30,8 @@ $user = require_auth($pdo); // shared per ticker, but only for logged-in users
 
 // ── Schema bootstrap (idempotent) ─────────────────────────────────────────────
 
+migrate_hourly('valuations', function () use ($pdo) {
+
 $pdo->exec("CREATE TABLE IF NOT EXISTS valuation_models (
     id           INT AUTO_INCREMENT PRIMARY KEY,
     portfolio_id INT NOT NULL DEFAULT 0,
@@ -121,6 +123,8 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS valuation_history (
     UNIQUE KEY uniq_model_year (model_id, fiscal_year),
     INDEX idx_model (model_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+});
 
 // ── Method override ───────────────────────────────────────────────────────────
 $method = $_SERVER['REQUEST_METHOD'];

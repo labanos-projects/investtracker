@@ -65,6 +65,9 @@
 // v26 – ?index_movers=SP500|NDX|DJI|OMXC25 : constituents ranked by their
 //       contribution to the index move (weight × return), not by raw % change.
 //       See markets.js.
+// v29 – both AI endpoints check the login while the filings load instead of
+//       before (the valuation endpoint never checked it at all until saving),
+//       and ?stream=1 reports each part as it lands. See respondStaged().
 import { scoreTicker } from './screener_score.js';
 import { yahooSummary } from './screener_data.js';
 import { generateValuation } from './valuation_model.js';
@@ -81,21 +84,77 @@ const bust = () => `&_cb=${Math.floor(Date.now() / 60000)}`;
 
 // ── Comparison mode (both AI endpoints) ──────────────────────────────────────
 // ?model=<allowlisted> picks the Gemini model, ?onepass=1 the screener's
-// single-call path, ?dry=1 neither. ANY of them makes the run a trial: the
+// single-call path, ?split=1 its two parallel research calls, ?dry=1 none of
+// them. ANY of them makes the run a trial: the
 // result is returned but never saved, so comparing models can never overwrite
-// a stored score or valuation. Returns { model, onePass, dry } or { error }.
+// a stored score or valuation. Returns { model, onePass, split, dry } or { error }.
 function trialParams(url) {
   const model = url.searchParams.get('model') || null;
   if (model && !ALLOWED_MODELS.includes(model)) {
     return { error: `Unknown model "${model}" — allowed: ${ALLOWED_MODELS.join(', ')}` };
   }
   const onePass = url.searchParams.get('onepass') === '1';
-  const dry = url.searchParams.get('dry') === '1' || !!model || onePass;
-  return { model, onePass, dry };
+  const split = url.searchParams.get('split') === '1';
+  const dry = url.searchParams.get('dry') === '1' || !!model || onePass || split;
+  return { model, onePass, split, dry };
+}
+
+const API_BASE = 'https://investtracker-prod-nqmkadep6q-ew.a.run.app/';
+
+/** Is this login still valid? Fails OPEN when the API cannot be reached. */
+async function loginValid(authHeader) {
+  try {
+    const res = await fetch(`${API_BASE}auth.php`, { headers: { 'Authorization': authHeader } });
+    return res.status !== 401;
+  } catch { return true; }
+}
+
+/**
+ * Run a long AI job and answer with it.
+ *
+ * `job(gate, onStage)` starts at once, so the free lookups overlap with the
+ * login check; it must await `gate` before any paid AI call. It returns
+ * { status, body }.
+ *
+ * Without ?stream=1 the answer is one JSON document with that status. With it,
+ * the answer is one JSON object per line: { stage, data } as parts land, then
+ * { stage: 'done', status, data }. The HTTP status is then 200 whatever
+ * happened, because it is sent before the outcome is known.
+ */
+async function respondStaged(url, ctx, corsHeaders, authHeader, job) {
+  const json = (status, body) => new Response(JSON.stringify(body), {
+    status, headers: { 'Content-Type': 'application/json', ...corsHeaders },
+  });
+  const streaming = url.searchParams.get('stream') === '1';
+  const { readable, writable } = new TransformStream();
+  const writer = writable.getWriter();
+  // A write fails once the reader has gone away; the job still finishes and saves.
+  const send = line => writer.write(new TextEncoder().encode(JSON.stringify(line) + '\n')).catch(() => {});
+
+  const login = loginValid(authHeader);
+  const gate = login.then(ok => { if (!ok) throw new Error('Session expired'); });
+  gate.catch(() => {});
+  const outcome = job(gate, streaming ? (stage, data) => { send({ stage, data }); } : () => {})
+    .catch(e => ({ status: 500, body: { error: String(e.message) } }));
+
+  if (!(await login)) {
+    return json(401, { error: 'Session expired — please sign in again', code: 'token_invalid' });
+  }
+  if (!streaming) {
+    const { status, body } = await outcome;
+    return json(status, body);
+  }
+  ctx.waitUntil(outcome.then(async ({ status, body }) => {
+    await send({ stage: 'done', status, data: body });
+    await writer.close().catch(() => {});
+  }));
+  return new Response(readable, {
+    headers: { 'Content-Type': 'application/x-ndjson', ...corsHeaders, 'Cache-Control': 'no-cache, no-transform' },
+  });
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const corsHeaders = {
       'Access-Control-Allow-Origin': '*',
@@ -136,27 +195,27 @@ export default {
       const currentPrice = parseFloat(url.searchParams.get('current_price') || '0');
       const refresh      = url.searchParams.get('refresh') === '1';
 
-      try {
-        // storeAs — the app's own ticker ("ASML"), the STORAGE key.
-        // symbol  — the Yahoo listing ("ASML.AS"), the RESOLUTION key, which
-        //           decides exchange, price and therefore currency.
-        const storeAs  = genTicker.toUpperCase().trim();
-        const yhParam  = (url.searchParams.get('yh_symbol') || '').toUpperCase().trim();
-        const symbol   = yhParam || storeAs;
+      // storeAs — the app's own ticker ("ASML"), the STORAGE key.
+      // symbol  — the Yahoo listing ("ASML.AS"), the RESOLUTION key, which
+      //           decides exchange, price and therefore currency.
+      const storeAs = genTicker.toUpperCase().trim();
+      const yhParam = (url.searchParams.get('yh_symbol') || '').toUpperCase().trim();
+      const symbol  = yhParam || storeAs;
 
-        const result = await generateValuation(symbol, env, { currentPrice, portfolioId, refresh, model: trial.model });
+      return respondStaged(url, ctx, corsHeaders, authHeader, async (gate, onStage) => {
+        const result = await generateValuation(symbol, env, { currentPrice, portfolioId, refresh, model: trial.model, gate, onStage });
 
         // A model that survives the reconciliation gate is wrong in its
         // judgement; one that fails it is wrong in its arithmetic, and only the
         // second kind is silently unrecoverable.
         if (result.blocked) {
-          return new Response(JSON.stringify({
+          return { status: 422, body: {
             error: `Valuation blocked: ${result.message}`,
             code: result.blocked,
             flags: result.flags,
             diagnostics: result.diagnostics,
             inputs_preview: result.inputs_preview,
-          }), { status: 422, headers: { 'Content-Type': 'application/json', ...corsHeaders } });
+          } };
         }
 
         result.payload.ticker = storeAs;
@@ -166,17 +225,17 @@ export default {
         }
 
         if (trial.dry) {
-          return new Response(JSON.stringify({
+          return { status: 200, body: {
             dry_run: true,
             persisted: false,
             payload: result.payload,
             data_quality: result.quality,
             flags: result.flags,
             diagnostics: result.diagnostics,
-          }), { headers: { 'Content-Type': 'application/json', ...corsHeaders } });
+          } };
         }
 
-        const saveRes = await fetch('https://investtracker-prod-nqmkadep6q-ew.a.run.app/valuations.php', {
+        const saveRes = await fetch(`${API_BASE}valuations.php`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': authHeader },
           body: JSON.stringify(result.payload),
@@ -189,25 +248,22 @@ export default {
         try { saveData = JSON.parse(saveText); } catch { /* non-JSON error page */ }
 
         if (!saveRes.ok) {
-          return new Response(JSON.stringify({
+          return { status: 502, body: {
             error: saveData?.error || `Save failed (${saveRes.status})`,
             persisted: false,
             persist_status: saveRes.status,
             diagnostics: result.diagnostics,
-          }), { status: 502, headers: { 'Content-Type': 'application/json', ...corsHeaders } });
+          } };
         }
 
-        return new Response(JSON.stringify({
+        return { status: 200, body: {
           ...(saveData || {}),
           persisted: true,
           data_quality: result.quality,
           flags: result.flags,
           diagnostics: result.diagnostics,
-        }), { headers: { 'Content-Type': 'application/json', ...corsHeaders } });
-
-      } catch (e) {
-        return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } });
-      }
+        } };
+      });
     }
 
     // ── Ticker snapshot: ?quote=SYMBOL ────────────────────────────────────────────────────
@@ -314,20 +370,6 @@ export default {
         });
       }
 
-      // Verify the token BEFORE doing ~30s of work. `startsWith('Bearer ')`
-      // accepts any string. Fails OPEN on a network error.
-      try {
-        const verify = await fetch('https://investtracker-prod-nqmkadep6q-ew.a.run.app/auth.php', {
-          headers: { 'Authorization': authHeader },
-        });
-        if (verify.status === 401) {
-          return new Response(JSON.stringify({
-            error: 'Session expired — please sign in again',
-            code: 'token_invalid',
-          }), { status: 401, headers: { 'Content-Type': 'application/json', ...corsHeaders } });
-        }
-      } catch (_) { /* unreachable — fall through and score */ }
-
       const symbol = scoreTickerSym.toUpperCase().trim();
       const refresh = url.searchParams.get('refresh') === '1';
       const trial = trialParams(url);
@@ -336,18 +378,22 @@ export default {
           status: 400, headers: { 'Content-Type': 'application/json', ...corsHeaders },
         });
       }
-      try {
-        const scoreResult = await scoreTicker(symbol, env, refresh, { model: trial.model, onePass: trial.onePass });
+
+      return respondStaged(url, ctx, corsHeaders, authHeader, async (gate, onStage) => {
+        const scoreResult = await scoreTicker(symbol, env, refresh, {
+          model: trial.model, onePass: trial.onePass, split: trial.split, gate, onStage,
+        });
 
         if (trial.dry) {
           scoreResult.dry_run = true;
           scoreResult.persisted = false;
-          return new Response(JSON.stringify(scoreResult), { headers: { 'Content-Type': 'application/json', ...corsHeaders } });
+          return { status: 200, body: scoreResult };
         }
 
+        await gate;
         let persisted = false, persistStatus = null, persistError = null;
         try {
-          const saveRes = await fetch('https://investtracker-prod-nqmkadep6q-ew.a.run.app/screener.php', {
+          const saveRes = await fetch(`${API_BASE}screener.php`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': authHeader },
             body: JSON.stringify(scoreResult),
@@ -362,11 +408,8 @@ export default {
         scoreResult.persisted = persisted;
         scoreResult.persist_status = persistStatus;
         if (persistError) scoreResult.persist_error = persistError;
-
-        return new Response(JSON.stringify(scoreResult), { headers: { 'Content-Type': 'application/json', ...corsHeaders } });
-      } catch (e) {
-        return new Response(JSON.stringify({ error: String(e.message) }), { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } });
-      }
+        return { status: 200, body: scoreResult };
+      });
     }
 
     // ── Index movers: ?index_movers=SP500 ────────────────────────────────────────────────

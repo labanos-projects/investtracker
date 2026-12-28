@@ -329,12 +329,43 @@ const TAGS = {
   ],
 };
 
-export async function edgarFacts(cik, refresh = false) {
+// Operating income is read only by the valuation engine, but both engines share
+// one cached copy of companyfacts, so the trimmed copy has to carry it.
+const VALUATION_ONLY_TAGS = [
+  ['us-gaap', 'OperatingIncomeLoss'],
+  ['ifrs-full', 'ProfitLossFromOperatingActivities'],
+];
+
+/**
+ * companyfacts cut down to the tags and row fields the two engines read. The
+ * full file is several MB of tags nobody asks for, and it was being re-parsed
+ * on every cache hit. A tag that is not listed in TAGS or VALUATION_ONLY_TAGS
+ * is not there: add it here (and bump the cache key) before reading it.
+ */
+export function slimCompanyFacts(d) {
+  const facts = {};
+  for (const [taxonomy, tag] of [...Object.values(TAGS).flat(), ...VALUATION_ONLY_TAGS]) {
+    const units = d.facts?.[taxonomy]?.[tag]?.units;
+    if (!units) continue;
+    const kept = {};
+    for (const [unit, rows] of Object.entries(units)) {
+      kept[unit] = rows.map(({ start, end, val, accn, form, filed }) => ({ start, end, val, accn, form, filed }));
+    }
+    (facts[taxonomy] ||= {})[tag] = { units: kept };
+  }
+  return { entityName: d.entityName, facts };
+}
+
+/** The slowest filing call in either chain, shared by both engines. */
+export function companyFacts(cik, refresh = false) {
   const padded = String(cik).padStart(10, '0');
-  // The slowest call in the chain — multi-MB, and changes four times a year.
-  const d = await cachedJson(`https://data.sec.gov/api/xbrl/companyfacts/CIK${padded}.json`,
+  return cachedJson(`https://data.sec.gov/api/xbrl/companyfacts/CIK${padded}.json`,
     { headers: { 'User-Agent': secUserAgent() } },
-    { ttl: TTL.EDGAR, ms: 15000, refresh, key: `edgar:${padded}` });
+    { ttl: TTL.EDGAR, ms: 15000, refresh, key: `edgar:v2:${padded}`, slim: slimCompanyFacts });
+}
+
+export async function edgarFacts(cik, refresh = false) {
+  const d = await companyFacts(cik, refresh);
 
   /**
    * @param {boolean} singleFiling  Restrict to the most recent accession.
@@ -396,7 +427,35 @@ export async function edgarFacts(cik, refresh = false) {
 
 // ─── Merge into a metrics bag with provenance ────────────────────────────────
 
-export async function resolveMetrics(symbol, env, refresh = false) {
+/**
+ * The three upstreams both engines start from, fetched side by side.
+ *
+ * They used to run one after another although only the CIK lookup needs
+ * another's answer (the company name). The crumb handshake goes first, alone,
+ * so summary and timeseries share it.
+ *
+ * `timeseries` is the engine's own fetcher; the field sets differ.
+ */
+export async function fetchUpstreams(symbol, refresh, timeseries, summaryP = null) {
+  if (!summaryP) await yahooCrumb().catch(() => null);
+  const early = {
+    maps: loadSecMaps(refresh).catch(() => null),
+    ts: timeseries(symbol, refresh).catch(() => null),
+  };
+  const summary = await (summaryP || yahooSummary(symbol, refresh)).catch(e => ({ _err: String(e.message) }));
+
+  // refresh is spent on `maps` above; passing it on would download them twice.
+  await early.maps;
+  const cik = await secCik(symbol, summary._err ? null : summary.longName).catch(() => null);
+
+  // yahooSummary renews a crumb Yahoo has stopped accepting. A timeseries call
+  // that failed alongside it was using the old one, so it gets a second try.
+  const ts = early.ts.then(r => r || timeseries(symbol, refresh).catch(() => null));
+  return { summary, cik, ts };
+}
+
+/** @param {Promise} [summaryP] a yahooSummary() already under way for `symbol` */
+export async function resolveMetrics(symbol, env, refresh = false, summaryP = null) {
   setSecContact(env?.SEC_CONTACT);
   const m = {};
   const set = (k, v, source) => {
@@ -405,14 +464,11 @@ export async function resolveMetrics(symbol, env, refresh = false) {
     m[k] = { value: v, source };
   };
 
-  const summary = await yahooSummary(symbol, refresh).catch(e => ({ _err: String(e.message) }));
-  const ok = summary && !summary._err;
-
-  // Name-based CIK resolution needs the company name, so this runs after summary.
-  const cik = await secCik(symbol, ok ? summary.longName : null, refresh).catch(() => null);
+  const { summary, cik, ts: tsP } = await fetchUpstreams(symbol, refresh, yahooTimeseries, summaryP);
+  const ok = !summary._err;
   const [edgar, ts] = await Promise.all([
     cik ? edgarFacts(cik, refresh).catch(() => null) : Promise.resolve(null),
-    yahooTimeseries(symbol, refresh).catch(() => null),
+    tsP,
   ]);
 
   // ── EDGAR first for anything audited ──

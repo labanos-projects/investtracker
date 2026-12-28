@@ -5,7 +5,7 @@
 
 ## Database schema
 
-All tables are MySQL on one.com — **shared across investtracker, di, and fitness_buddy** (one database, all tables together). Schema is created/migrated idempotently by `db_migrate.php` on every PHP request.
+All tables are MySQL on one.com — **shared across investtracker, di, and fitness_buddy** (one database, all tables together). Schema is created/migrated idempotently by `db_migrate.php`, on a container's first request and then at most once an hour.
 
 ### `users` (shared with fitness_buddy)
 ```sql
@@ -178,7 +178,7 @@ Since 2026-12-19 the data lives in Cloud SQL; for ad-hoc queries I POST to the p
 - `DROP` / `ALTER` / `TRUNCATE` / `GRANT` — endpoint blocks these. Schema changes go in `php/db_migrate.php` and ship through a PR.
 
 ### Migrations can only be triggered by a real PHP request
-`run_migrations()` runs on every PHP request, so a schema change ships as soon
+`run_migrations()` runs on the first PHP request a new container gets (and hourly after that), so a schema change ships as soon
 as *any* endpoint is hit. Note that `labanos.dk/*.php` appears to filter
 non-browser clients — automated fetches return an empty body — so the
 practical way to apply a migration is to load the app in a browser once.
@@ -234,7 +234,7 @@ PHP on Apache shared hosting sometimes has issues with `DELETE`/`PUT`. Endpoints
 
 ### DB migrations are idempotent
 
-`db_migrate.php` runs on every PHP request and checks `INFORMATION_SCHEMA` before altering. Adding new migrations means appending to this file. `valuations.php` additionally bootstraps its own tables and columns inline, in the same idempotent style.
+`db_migrate.php` checks `INFORMATION_SCHEMA` before altering. It used to run on every request, which cost each API call about 100 ms; `migrate_hourly()` now limits it to once an hour per container. A deploy starts new containers, so a new migration still runs right away. Adding new migrations means appending to this file. `valuations.php` additionally bootstraps its own tables and columns inline, in the same idempotent style and behind the same limit.
 
 ### Sector/industry/country metadata
 

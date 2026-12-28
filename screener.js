@@ -1,3 +1,9 @@
+// Last seen "Previously analyzed" list, so the tab does not open empty.
+const SAVED_SCORES_KEY = 'screener_scores';
+const readSavedScores = () => {
+  try { return JSON.parse(localStorage.getItem(SAVED_SCORES_KEY)) || []; } catch { return []; }
+};
+
 // ─── ScreenerView ─────────────────────────────────────────────────────────────────────────
 function ScreenerView({ user, onRequireLogin, onOpenTicker }) {
   const [query,        setQuery]        = useState('');
@@ -6,8 +12,9 @@ function ScreenerView({ user, onRequireLogin, onOpenTicker }) {
   const [loading,      setLoading]      = useState(false);
   const [result,       setResult]       = useState(null);
   const [error,        setError]        = useState(null);
-  const [history,      setHistory]      = useState([]);
-  const [histLoading,  setHistLoading]  = useState(true);
+  const [progress,     setProgress]     = useState(NO_PROGRESS);
+  const [history,      setHistory]      = useState(readSavedScores);
+  const [histLoading,  setHistLoading]  = useState(history.length === 0);
   const debounceRef = React.useRef(null);
 
   // Opening a scored company now hands off to the shared TickerPage rather
@@ -22,11 +29,18 @@ function ScreenerView({ user, onRequireLogin, onOpenTicker }) {
     origin:   'screener',
   });
 
-  // Load history on mount
+  // The list from last time shows at once; the live one replaces it on arrival.
+  // A failed fetch leaves the saved list alone.
   useEffect(() => {
     fetch(SCREENER_API)
-      .then(r => r.ok ? r.json() : [])
-      .then(rows => { setHistory(Array.isArray(rows) ? rows : []); setHistLoading(false); })
+      .then(r => r.ok ? r.json() : null)
+      .then(rows => {
+        if (Array.isArray(rows)) {
+          setHistory(rows);
+          try { localStorage.setItem(SAVED_SCORES_KEY, JSON.stringify(rows)); } catch {}
+        }
+        setHistLoading(false);
+      })
       .catch(() => setHistLoading(false));
   }, []);
 
@@ -60,7 +74,8 @@ function ScreenerView({ user, onRequireLogin, onOpenTicker }) {
     setLoading(true);
     setError(null);
     setResult(null);
-    requestScore(sym)
+    setProgress(NO_PROGRESS);
+    requestScore(sym, (stage, data) => setProgress(nextProgress(stage, data)))
       .then(data => {
         setResult(data);
         setLoading(false);
@@ -161,10 +176,7 @@ function ScreenerView({ user, onRequireLogin, onOpenTicker }) {
           <div className="mt-2 text-xs text-red-500 bg-red-50 rounded px-2 py-1.5">{error}</div>
         )}
         {loading && (
-          <div className="mt-2.5 text-xs text-gray-400 flex items-center gap-1.5">
-            <span className="spin inline-block">↻</span>
-            Pulling filings (EDGAR / Yahoo) + grounded AI research — ~10–30 seconds
-          </div>
+          <div className="mt-3"><ScoringProgress progress={progress} /></div>
         )}
         {!user && (
           <div className="mt-2 text-[10px] text-gray-400">
@@ -304,6 +316,49 @@ function badgeColour(conviction) {
   if (conviction?.includes('INSUFFICIENT') || conviction?.includes('STALE')) return 'bg-gray-100 text-gray-500';
   return 'bg-red-50 text-red-400';
 }
+
+/** What a running AI job has finished and is doing now. `steps`: [stage that ends it, label]. */
+function StagedProgress({ steps, reached }) {
+  const done = steps.findIndex(([stage]) => !reached.includes(stage));
+  return (
+    <div className="text-xs text-left space-y-1">
+      {steps.map(([stage, label], i) => (
+        <div key={stage} className={`flex items-center gap-1.5 ${i === done ? 'text-gray-600' : 'text-gray-400'}`}>
+          <span className={`inline-block w-3 text-center ${i === done ? 'spin' : i < done ? 'text-emerald-500' : ''}`}>
+            {i < done ? '✓' : i === done ? '↻' : '·'}
+          </span>
+          {label}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const SCORE_STEPS = [
+  ['data',     'Filings and market data'],
+  ['research', 'AI research on moat, runway and management'],
+  ['done',     'Scoring the research'],
+];
+
+/** A score under way: the steps, and the filing-based criteria as soon as they are in. No total yet. */
+function ScoringProgress({ progress }) {
+  return (
+    <div>
+      <StagedProgress steps={SCORE_STEPS} reached={progress.reached} />
+      {progress.criteria && (
+        <div className="mt-2 text-left">
+          <ScoreBreakdown data={{ criteria: progress.criteria }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+const NO_PROGRESS = { reached: [], criteria: null };
+const nextProgress = (stage, data) => prev => ({
+  reached: [...prev.reached, stage],
+  criteria: data?.criteria || prev.criteria,
+});
 
 // ─── ScoreCard — compact inline result ────────────────────────────────────────────────
 function ScoreCard({ result, onViewFull }) {
@@ -491,9 +546,11 @@ function ScoreBreakdown({ data }) {
         </div>
       )}
 
-      <div className="pt-3 text-[10px] text-gray-300 text-center">
-        Scored {data.scored_at}{data.sector ? ` · ${data.sector}` : ''}{data.industry ? ` · ${data.industry}` : ''}
-      </div>
+      {data.scored_at && (
+        <div className="pt-3 text-[10px] text-gray-300 text-center">
+          Scored {data.scored_at}{data.sector ? ` · ${data.sector}` : ''}{data.industry ? ` · ${data.industry}` : ''}
+        </div>
+      )}
     </div>
   );
 }
@@ -504,12 +561,12 @@ function ScoreBreakdown({ data }) {
  * both callers can apply the same stale-token handling (auth.php rotates
  * api_token on every login, so a token left in localStorage is silently dead).
  */
-async function requestScore(symbol) {
-  const res  = await fetch(`${WORKER_URL}?score_ticker=${encodeURIComponent(symbol)}`, { headers: authHeaders() });
-  const data = await res.json();
-  if (!res.ok) {
+async function requestScore(symbol, onStage) {
+  const { ok, status, data } = await fetchStaged(
+    `${WORKER_URL}?score_ticker=${encodeURIComponent(symbol)}`, { headers: authHeaders() }, onStage);
+  if (!ok) {
     const err = new Error(data.error || 'Scoring failed');
-    err.status = res.status;
+    err.status = status;
     err.code   = data.code;
     throw err;
   }
@@ -525,6 +582,7 @@ function ScoreBlock({ ticker, altTicker, user, onRequireLogin, onDeleted }) {
   const [data,     setData]     = useState(undefined);   // undefined = loading, null = never scored
   const [expanded, setExpanded] = useState(false);
   const [scoring,  setScoring]  = useState(false);
+  const [progress, setProgress] = useState(NO_PROGRESS);
   const [error,    setError]    = useState(null);
 
   // Two keys, one company: the screener stores the Yahoo symbol it scored,
@@ -538,9 +596,9 @@ function ScoreBlock({ ticker, altTicker, user, onRequireLogin, onDeleted }) {
     const get = (sym) => fetch(`${SCREENER_API}?ticker=${encodeURIComponent(sym)}`)
       .then(r => r.ok ? r.json() : null)
       .catch(() => null);
-    get(ticker)
-      .then(row => (row || !altTicker || altTicker === ticker) ? row : get(altTicker))
-      .then(row => setData(row || null))
+    // Both at once: waiting for the first miss doubled the wait for holdings.
+    Promise.all([get(ticker), altTicker && altTicker !== ticker ? get(altTicker) : null])
+      .then(([row, alt]) => setData(row || alt || null))
       .catch(() => setData(null));
   }, [ticker, altTicker]);
 
@@ -549,7 +607,8 @@ function ScoreBlock({ ticker, altTicker, user, onRequireLogin, onDeleted }) {
   const runScore = () => {
     setScoring(true);
     setError(null);
-    requestScore(ticker)
+    setProgress(NO_PROGRESS);
+    requestScore(ticker, (stage, data) => setProgress(nextProgress(stage, data)))
       .then(fresh => {
         setScoring(false);
         // Normalise the Worker shape onto the DB shape the rest of this
@@ -623,9 +682,10 @@ function ScoreBlock({ ticker, altTicker, user, onRequireLogin, onDeleted }) {
             disabled={scoring}
             className="inline-flex items-center gap-1.5 bg-gray-900 text-white text-[12px] font-medium px-4 py-2 rounded-lg hover:bg-gray-700 disabled:opacity-50 transition-colors mt-2">
             {scoring
-              ? <><span className="spin inline-block">↻</span> Scoring — ~10–30s…</>
+              ? <><span className="spin inline-block">↻</span> Scoring…</>
               : '✦ Score this company'}
           </button>
+          {scoring && <div className="mt-3"><ScoringProgress progress={progress} /></div>}
         </div>
       </div>
     );
@@ -704,6 +764,7 @@ function ScoreBlock({ ticker, altTicker, user, onRequireLogin, onDeleted }) {
           ))}
         </div>
 
+        {scoring && <div className="mt-3"><StagedProgress steps={SCORE_STEPS} reached={progress.reached} /></div>}
         {error && <div className="mt-3 text-[11px] text-red-500 bg-red-50 rounded px-2 py-1.5">{error}</div>}
 
         {basis === 'fcf' && (

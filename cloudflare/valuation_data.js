@@ -61,7 +61,7 @@
 // ────────────────────────────────────────────────────────────────────────
 
 import { cachedJson, TTL, statsSnapshot } from './screener_cache.js';
-import { yahooSummary, yahooCrumb, secCik, setSecContact, secContactSet, secUserAgent } from './screener_data.js';
+import { yahooCrumb, setSecContact, secContactSet, companyFacts, fetchUpstreams } from './screener_data.js';
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
@@ -246,13 +246,10 @@ async function resolveFx(from, to, refresh) {
 }
 
 export async function valuationFacts(cik, refresh = false) {
-  const padded = String(cik).padStart(10, '0');
-  // Same cache key as screener_data.js `edgarFacts` on purpose — companyfacts
-  // is the slowest call in either chain (multi-MB, changes four times a year),
-  // so a ticker that was screened today gets its valuation payload for free.
-  const d = await cachedJson(`https://data.sec.gov/api/xbrl/companyfacts/CIK${padded}.json`,
-    { headers: { 'User-Agent': secUserAgent() } },
-    { ttl: TTL.EDGAR, ms: 15000, refresh, key: `edgar:${padded}` });
+  // Shared with the screener on purpose: a ticker that was screened today gets
+  // its valuation payload for free. The copy is trimmed to listed tags, so a
+  // tag added to TAGS above must be added in screener_data.js too.
+  const d = await companyFacts(cik, refresh);
 
   const pull = (aliases, singleFiling = false) => {
     for (const [taxonomy, tag] of aliases) {
@@ -367,16 +364,12 @@ const toM = v => (typeof v === 'number' && isFinite(v)) ? v / 1e6 : null;
  */
 export async function resolveValuationInputs(symbol, env, refresh = false) {
   setSecContact(env?.SEC_CONTACT);
-  const summary = await yahooSummary(symbol, refresh).catch(e => ({ _err: String(e.message) }));
-  const marketOk = summary && !summary._err;
+  const { summary, cik, ts: tsP } = await fetchUpstreams(symbol, refresh, valuationTimeseries);
+  const marketOk = !summary._err;
 
-  // Name-based CIK resolution needs the company name, so this runs after
-  // summary. It is what makes European 20-F filers reachable: "NOVO-B.CO"
-  // roots to "NOVO", but Novo Nordisk lists in the US as "NVO".
-  const cik = await secCik(symbol, marketOk ? summary.longName : null, refresh).catch(() => null);
   const [edgar, ts] = await Promise.all([
     cik ? valuationFacts(cik, refresh).catch(() => null) : Promise.resolve(null),
-    valuationTimeseries(symbol, refresh).catch(() => null),
+    tsP,
   ]);
 
   // ── Merge per field, per year. EDGAR first: it is audited. ──

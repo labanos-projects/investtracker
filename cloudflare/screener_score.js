@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { RUBRIC, computeQuantCriteria, aggregate, redFlags, sustainableGrowth, yearsToMultiple } from './screener_engine.js';
-import { resolveMetrics, yahooSummary, sameCompany } from './screener_data.js';
+import { resolveMetrics, yahooSummary, yahooCrumb, sameCompany } from './screener_data.js';
 import { cachedValue, TTL, resetStats, statsSnapshot } from './screener_cache.js';
 import { gemini, parseJson, resolveModel, supportsOnePass } from './gemini.js';
 
@@ -42,13 +42,13 @@ function identityLine(symbol, id) {
 }
 
 /** The research brief — shared by the two-pass and one-pass paths. */
-function researchPrompt(symbol, id, day) {
+function researchPrompt(symbol, id, day, rubric = RUBRIC_TEXT) {
   return `Research ${identityLine(symbol, id)} using current sources. Today is ${day}.\n\n` +
     (id?.name
       ? `IMPORTANT: research ONLY ${id.name}. Other companies may share a similar name or ticker ` +
         `(including on other exchanges) — ignore them. If your sources describe a different company, say so.\n\n`
       : '') +
-    `Report concisely on each of these, citing recent facts:\n${RUBRIC_TEXT}\n\n` +
+    `Report concisely on each of these, citing recent facts:\n${rubric}\n\n` +
     `Also state the company's full name, GICS sector and industry. ` +
     `Be specific about how much of its addressable market the company has already captured — ` +
     `a dominant share of a mature market is a LOW score on runway even for an excellent business.`;
@@ -97,6 +97,26 @@ async function research(symbol, id, env, refresh, model) {
   });
 }
 
+/**
+ * The research brief cut in two and asked side by side. Trial only
+ * (?split=1): each reply is half as long, so it should land sooner, but
+ * whether the judgements hold up has not been measured.
+ */
+async function researchSplit(symbol, id, env, model) {
+  const day = new Date().toISOString().slice(0, 10);
+  const lines = RUBRIC_TEXT.trim().split('\n');
+  const halves = await Promise.all([lines.slice(0, 3), lines.slice(3)].map(part => gemini(env, {
+    model, prompt: researchPrompt(symbol, id, day, part.join('\n')), grounded: true,
+    temperature: 0.2, thinkingLevel: 'medium', maxOutputTokens: 8192,
+  })));
+  return {
+    notes: halves.map(r => r.text).join('\n\n'),
+    sources: [...new Set(halves.flatMap(r => r.sources))].slice(0, 8),
+    searchQueries: halves.flatMap(r => r.searchQueries),
+    usage: halves.map(r => r.usage),
+  };
+}
+
 /** Ungrounded structuring pass → strict JSON. Not cached. */
 async function structure(symbol, id, notes, env, model) {
   const r = await gemini(env, {
@@ -130,6 +150,11 @@ async function researchAndScore(symbol, id, env, model) {
  * @param {object} [opts]
  * @param {string}  [opts.model]    an ALLOWED_MODELS entry; default otherwise
  * @param {boolean} [opts.onePass]  grounded research + JSON in one call (3.x)
+ * @param {boolean} [opts.split]    research in two parallel calls (trial)
+ * @param {Promise} [opts.gate]     resolves once the caller may spend AI calls;
+ *                                  a rejection stops the AI half
+ * @param {function} [opts.onStage] called with ('data' | 'research', payload)
+ *                                  as each part lands, for a streaming caller
  */
 export async function scoreTicker(symbol, env, refresh = false, opts = {}) {
   resetStats();
@@ -137,21 +162,36 @@ export async function scoreTicker(symbol, env, refresh = false, opts = {}) {
   const model = resolveModel(opts.model);
   const onePass = !!opts.onePass && supportsOnePass(model);
 
-  // Identity first. yahooSummary is cached (15m) and resolveMetrics calls it
-  // again immediately, so this costs one request at most and the second call
-  // is a cache hit. Without it the AI half has nothing but a ticker to go on.
-  const summary = await yahooSummary(symbol, refresh).catch(() => null);
+  // Identity first: without it the AI half has nothing but a ticker to go on.
+  // The data half starts at the same moment and shares the summary request.
+  const stage = opts.onStage || (() => {});
+  const timing = {};
+  const timed = (name, p) => { const s = Date.now(); return p.finally(() => { timing[name] = Date.now() - s; }); };
+
+  await yahooCrumb().catch(() => null);
+  const summaryP = yahooSummary(symbol, refresh);
+  const metricsP = timed('data_ms', resolveMetrics(symbol, env, refresh, summaryP)
+    .catch(e => ({ _diag: { fatal: String(e.message) } })))
+    .then(m => {
+      stage('data', { ticker: symbol, company: m._meta?.longName || symbol, criteria: computeQuantCriteria(m) });
+      return m;
+    });
+  const summary = await summaryP.catch(() => null);
   const id = summary?.longName
     ? { name: summary.longName, exchange: summary.exchange, currency: summary.currency }
     : null;
 
   // Data and AI are independent — run them concurrently.
   const [metrics, ai] = await Promise.all([
-    resolveMetrics(symbol, env, refresh).catch(e => ({ _diag: { fatal: String(e.message) } })),
+    metricsP,
     (async () => {
+      await opts.gate;
       if (onePass) return await researchAndScore(symbol, id, env, model);
-      const rs = await research(symbol, id, env, refresh, model);
-      const st = await structure(symbol, id, rs.notes, env, model);
+      const rs = await timed('research_ms', opts.split
+        ? researchSplit(symbol, id, env, model)
+        : research(symbol, id, env, refresh, model));
+      stage('research', { sources: rs.sources.length });
+      const st = await timed('structure_ms', structure(symbol, id, rs.notes, env, model));
       return { parsed: st.parsed, sources: rs.sources, searchQueries: rs.searchQueries, usage: { research: rs.usage, structure: st.usage } };
     })().catch(e => ({ _err: String(e.message) })),
   ]);
@@ -218,13 +258,14 @@ export async function scoreTicker(symbol, env, refresh = false, opts = {}) {
       ...(metrics._diag || {}),
       identity: { yahoo: id?.name || null, exchange: id?.exchange || null, ai: aiCompany, mismatch: identityMismatch },
       ai: {
-        model, one_pass: onePass,
+        model, one_pass: onePass, split: !!opts.split,
         sources: (ai?.sources || []).length,
         search_queries: (ai?.searchQueries || []).length,
         usage: ai?.usage || null,
         error: ai?._err || null,
       },
       elapsed_ms: Date.now() - t0,
+      timing,
       cache: statsSnapshot(),
     },
     scored_at: new Date().toISOString().split('T')[0],

@@ -47,6 +47,34 @@ const authHeaders = () => {
   };
 })();
 
+// ─── fetchStaged — long Worker jobs that report progress ─────────────────────
+// Asks the Worker for ?stream=1: one JSON object per line, { stage, data } as each
+// part lands, then { stage: 'done', status, data }. Resolves to { ok, status, data }.
+// Errors that come before the work starts (401, 400), and a Worker that predates
+// streaming, answer with plain JSON, so that is handled too.
+async function fetchStaged(url, init, onStage) {
+  const res = await fetch(url + '&stream=1', init);
+  if (!(res.headers.get('Content-Type') || '').includes('ndjson')) {
+    return { ok: res.ok, status: res.status, data: await res.json() };
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) throw new Error('The connection dropped before the result arrived. Reload to see if it was saved.');
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line) continue;
+      const msg = JSON.parse(line);
+      if (msg.stage === 'done') return { ok: msg.status < 400, status: msg.status, data: msg.data };
+      onStage(msg.stage, msg.data);
+    }
+  }
+}
+
 // ─── normalizePfRow — DB row → app format ─────────────────────────────────────────────────
 const normalizePfRow = (row) => {
   const seed = {};  // seed data removed — DB is source of truth

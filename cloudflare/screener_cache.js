@@ -62,8 +62,14 @@ export const STATS = { mem: 0, edge: 0, miss: 0 };
 export const resetStats = () => { STATS.mem = 0; STATS.edge = 0; STATS.miss = 0; };
 export const statsSnapshot = () => ({ ...STATS });
 
-/** Read-through cache for a JSON GET. */
-export async function cachedJson(url, opts = {}, { ttl = 86400, ms = 10000, refresh = false, key } = {}) {
+/**
+ * Read-through cache for a JSON GET.
+ *
+ * `slim` trims the payload before it is stored and returned, so a cache hit
+ * does not re-parse megabytes nobody reads. Everything sharing a key must pass
+ * the same `slim`; bump the key's version when it changes.
+ */
+export async function cachedJson(url, opts = {}, { ttl = 86400, ms = 10000, refresh = false, key, slim } = {}) {
   const k = key || url;
   if (!refresh) {
     const hot = memGet(k);
@@ -77,7 +83,8 @@ export async function cachedJson(url, opts = {}, { ttl = 86400, ms = 10000, refr
     new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), ms)),
   ]);
   if (!res.ok) throw new Error(`${res.status} ${String(url).slice(0, 60)}`);
-  const data = await res.json();
+  const raw = await res.json();
+  const data = slim ? slim(raw) : raw;
   memPut(k, data, ttl);
   await edgePut(k, data, ttl);
   return data;
