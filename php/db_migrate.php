@@ -298,6 +298,16 @@ function apply_migrations($pdo) {
         created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         KEY idx_il_sender (sender, created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // 17. value_views — a user's own bucket and assumptions in the Value 3.0 view. NULL = automatic.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS value_views (
+        user_id     INT NOT NULL,
+        ticker      VARCHAR(30) NOT NULL,
+        bucket      VARCHAR(20) NULL,
+        growth      DECIMAL(5,1) NULL COMMENT 'percent a year',
+        margin      DECIMAL(5,1) NULL COMMENT 'operating margin, percent',
+        updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, ticker)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     // First run only: everyone who could log in before keeps access — a users row with a
     // real password hash (Cellar-only rows copied over have '!cellar-only' and stay out) —
     // and the admin address becomes admin. Never runs again once a member exists.

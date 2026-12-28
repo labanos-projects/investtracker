@@ -166,6 +166,7 @@ export async function yahooSummary(symbol, refresh = false) {
     total_debt: raw(r.financialData?.totalDebt),
     total_cash: raw(r.financialData?.totalCash),
     ebitda: raw(r.financialData?.ebitda),
+    total_revenue: raw(r.financialData?.totalRevenue),   // reporting currency, 12 months
   };
 }
 
