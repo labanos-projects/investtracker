@@ -229,6 +229,25 @@ bumped**, or it reads as missing.
 `diagnostics.timing` on both engines says where the time went: `data_ms`, `research_ms`,
 `structure_ms`. The two AI passes are most of it.
 
+## Which figure wins (2026-12)
+
+- **Newest tag, not first tag.** `newestAlias()` picks the XBRL tag that reaches the most
+  recent year. First hit used to win: NVIDIA dropped its first revenue tag after FY2022, so
+  the screener scored it on 29% growth (FY2018-22) instead of 68%, and Alphabet's valuation
+  stood on FY2024. The screener also drops a filing series that ends before Yahoo's.
+- **Missing capex is unknown, not zero.** It made Novo's operating cash flow (119bn DKK) its
+  free cash flow (29bn). IFRS filers have no capex tag listed on purpose: they split it over
+  property and intangibles, and Yahoo's free cash flow has both.
+- **Yahoo sends `annualTotalRevenue` and `annualDilutedAverageShares` empty** for every
+  company tried. `fillTimeseries()` rebuilds revenue from cost + gross profit, or for banks
+  from `incomeStatementHistory`, and shares from the year-end ordinary count. For an ADR the
+  valuation divides that count by the whole number of shares per ADR (TSMC: 5). Never use
+  `annualOperatingRevenue`: 729bn DKK for Novo against a filed 309bn.
+- **The filing currency comes from Yahoo when there is no SEC filing.** Maersk reports USD and
+  trades in DKK; its earnings used to be read as DKK.
+- `fundamentals-timeseries` answers without a crumb; `quoteSummary` does not. Yahoo answers
+  429 to the crumb handshake when it is asked too often.
+
 ## Caching (`screener_cache.js`)
 
 Used by both engines despite the name.

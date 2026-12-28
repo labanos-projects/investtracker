@@ -70,13 +70,19 @@ const ratioSeries = (a, b) => {
   return years.slice(-5).map(y => a.get(y) / b.get(y));
 };
 
-/** Element-wise A-B over shared years (for CFO − capex). */
+/**
+ * Element-wise A-B over the years present in BOTH series (for CFO − capex).
+ * A year without capex is unknown, not zero: reading it as zero showed Novo's
+ * operating cash flow (119bn DKK) as its free cash flow (29bn).
+ */
 const diffSeries = (a, b) => {
-  if (!a) return null;
-  const years = [...a.keys()].sort((x, y) => x - y);
+  if (!a || !b) return null;
+  const years = [...a.keys()].filter(y => b.has(y)).sort((x, y) => x - y);
   if (!years.length) return null;
-  return years.slice(-5).map(y => a.get(y) - (b?.get(y) ?? 0));
+  return years.slice(-5).map(y => a.get(y) - b.get(y));
 };
+
+export const newestYear = map => map?.size ? Math.max(...map.keys()) : -Infinity;
 
 const cagrOf = s => {
   const f = (s || []).filter(v => typeof v === 'number' && isFinite(v));
@@ -124,10 +130,12 @@ export async function yahooCrumb(force = false) {
   return { crumb: _crumb, cookie: _cookie };
 }
 
-// Only the summary modules — the statement-history modules return empty.
+// The statement-history modules returned nothing for months. Revenue is back in
+// incomeStatementHistory (2026-12); treat it as a bonus, never a requirement.
 const YF_MODULES = [
   'financialData', 'defaultKeyStatistics', 'summaryDetail', 'price',
   'majorHoldersBreakdown', 'assetProfile',
+  'incomeStatementHistory',   // revenue only, see fillTimeseries
 ].join(',');
 
 async function summaryOnce(symbol, refresh, forceCrumb) {
@@ -166,7 +174,43 @@ export async function yahooSummary(symbol, refresh = false) {
     total_debt: raw(r.financialData?.totalDebt),
     total_cash: raw(r.financialData?.totalCash),
     ebitda: raw(r.financialData?.ebitda),
+    annual_revenue: (r.incomeStatementHistory?.incomeStatementHistory || [])
+      .map(s => [parseInt(String(s.endDate?.fmt).slice(0, 4)), raw(s.totalRevenue)])
+      .filter(([y, v]) => y && v),
   };
+}
+
+// Since late 2026 Yahoo returns annualTotalRevenue and annualDilutedAverageShares
+// empty for every company. These are what fillTimeseries() rebuilds them from.
+export const TS_STAND_INS = ['annualCostOfRevenue', 'annualOrdinarySharesNumber'];
+
+/**
+ * Rebuild the revenue and share counts Yahoo no longer sends.
+ *
+ * Revenue is cost of revenue + gross profit; banks report neither, so they get
+ * it from the summary's income statements. NOT annualOperatingRevenue: that is
+ * 729bn DKK for Novo in 2025 against a filed 309bn.
+ *
+ * Shares are the year-end count of ORDINARY shares. For an ADR that is not the
+ * unit the price is quoted in (`shares_ordinary` tells the caller), which does
+ * not matter for growth rates but does for earnings per share.
+ */
+export function fillTimeseries(ts, summary) {
+  if (!ts) return ts;
+  const out = { ...ts };
+  if (!out.totalRevenue) {
+    const rebuilt = new Map();
+    for (const [y, cost] of out.costOfRevenue || []) {
+      if (out.grossProfit?.has(y)) rebuilt.set(y, cost + out.grossProfit.get(y));
+    }
+    const revenue = rebuilt.size ? rebuilt : new Map(summary?.annual_revenue || []);
+    if (revenue.size) out.totalRevenue = revenue;
+  }
+  if (!out.dilutedAverageShares && out.ordinarySharesNumber) {
+    out.dilutedAverageShares = out.ordinarySharesNumber;
+    out.shares_ordinary = true;
+  }
+  return out;
 }
 
 // ─── Yahoo fundamentals-timeseries ───────────────────────────────────────────
@@ -177,17 +221,20 @@ const TS_FIELDS = [
   'annualStockholdersEquity', 'annualDilutedAverageShares',
   'annualOperatingCashFlow', 'annualCapitalExpenditure', 'annualFreeCashFlow',
   'annualTotalDebt',
+  ...TS_STAND_INS,
 ];
 
 export async function yahooTimeseries(symbol, refresh = false) {
-  const { crumb, cookie } = await yahooCrumb();
+  // This endpoint also answers without a crumb, so a refused handshake
+  // (Yahoo rate-limits it) must not cost us the statements.
+  const { crumb, cookie } = await yahooCrumb().catch(() => ({ crumb: '', cookie: '' }));
   const now = Math.floor(Date.now() / 1000);
   const url = `https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${encodeURIComponent(symbol)}` +
               `?symbol=${encodeURIComponent(symbol)}&type=${TS_FIELDS.join(',')}` +
               `&period1=0&period2=${now}&crumb=${encodeURIComponent(crumb)}`;
   // period2 is "now" and the crumb rotates — neither belongs in the cache key.
   const d = await cachedJson(url, { headers: { 'User-Agent': BROWSER_UA, 'Cookie': cookie } },
-    { ttl: TTL.YF_TIMESERIES, ms: 12000, refresh, key: `yf-ts:${symbol}` });
+    { ttl: TTL.YF_TIMESERIES, ms: 12000, refresh, key: `yf-ts:v2:${symbol}` });
   const results = d?.timeseries?.result || [];
 
   const out = {};
@@ -282,7 +329,7 @@ export async function secCik(symbol, companyName, refresh = false) {
 }
 
 // Companies rotate tags between filings and IFRS filers use a different
-// taxonomy entirely, so each field is an ordered alias list — first hit wins.
+// taxonomy entirely, so each field is an ordered alias list; see newestAlias().
 const TAGS = {
   revenue: [
     ['us-gaap', 'RevenueFromContractWithCustomerExcludingAssessedTax'],
@@ -311,7 +358,9 @@ const TAGS = {
   capex: [
     ['us-gaap', 'PaymentsToAcquirePropertyPlantAndEquipment'],
     ['us-gaap', 'PaymentsToAcquireProductiveAssets'],
-    ['ifrs-full', 'PurchaseOfPropertyPlantAndEquipment'],
+    // No ifrs-full tag on purpose. IFRS filers split capex over property and
+    // intangibles, and counting only the first overstates free cash flow. They
+    // fall through to Yahoo's, which has both.
   ],
   // Debt, for the invested-capital denominator. This used to come ONLY from
   // Yahoo's optional financialData.totalDebt, and a missing field was coerced
@@ -356,6 +405,22 @@ export function slimCompanyFacts(d) {
   return { entityName: d.entityName, facts };
 }
 
+/**
+ * Of the results `pullOne` gives for each alias, the one reaching the most
+ * recent year; list order breaks ties.
+ *
+ * First hit used to win, however old. NVIDIA stopped using the first revenue
+ * tag after FY2022, so its growth and gross margin were frozen there.
+ */
+export function newestAlias(aliases, pullOne) {
+  let best = null;
+  for (const alias of aliases) {
+    const got = pullOne(alias);
+    if (got && newestYear(got.map) > newestYear(best?.map)) best = got;
+  }
+  return best;
+}
+
 /** The slowest filing call in either chain, shared by both engines. */
 export function companyFacts(cik, refresh = false) {
   const padded = String(cik).padStart(10, '0');
@@ -384,33 +449,30 @@ export async function edgarFacts(cik, refresh = false) {
    *      came out +76.3% instead of -0.9%. For share counts we take one
    *      filing's comparatives: 3 consistent years beat 5 inconsistent ones.
    */
-  const pull = (aliases, singleFiling = false) => {
-    for (const [taxonomy, tag] of aliases) {
-      const units = d.facts?.[taxonomy]?.[tag]?.units;
-      if (!units) continue;
-      const unitKey = Object.keys(units).find(u => /^[A-Z]{3}$/.test(u)) || Object.keys(units)[0];
-      let rows = (units[unitKey] || []).filter(r => {
-        if (!['10-K', '20-F', '40-F'].includes(r.form) || !r.end) return false;
-        if (!r.start) return true;                       // instant concept
-        const days = (new Date(r.end) - new Date(r.start)) / 864e5;
-        return days > 300 && days < 400;                 // annual duration only
-      });
-      if (!rows.length) continue;
+  const pull = (aliases, singleFiling = false) => newestAlias(aliases, ([taxonomy, tag]) => {
+    const units = d.facts?.[taxonomy]?.[tag]?.units;
+    if (!units) return null;
+    const unitKey = Object.keys(units).find(u => /^[A-Z]{3}$/.test(u)) || Object.keys(units)[0];
+    let rows = (units[unitKey] || []).filter(r => {
+      if (!['10-K', '20-F', '40-F'].includes(r.form) || !r.end) return false;
+      if (!r.start) return true;                       // instant concept
+      const days = (new Date(r.end) - new Date(r.start)) / 864e5;
+      return days > 300 && days < 400;                 // annual duration only
+    });
+    if (!rows.length) return null;
 
-      rows.sort((a, b) => (a.filed || '').localeCompare(b.filed || '') || a.end.localeCompare(b.end));
+    rows.sort((a, b) => (a.filed || '').localeCompare(b.filed || '') || a.end.localeCompare(b.end));
 
-      if (singleFiling) {
-        const latestAccn = rows[rows.length - 1].accn;
-        const scoped = rows.filter(r => r.accn === latestAccn);
-        if (scoped.length >= 2) rows = scoped;
-      }
-
-      const map = new Map();
-      for (const r of rows) map.set(parseInt(r.end.slice(0, 4)), r.val);
-      return { unit: unitKey, map };
+    if (singleFiling) {
+      const latestAccn = rows[rows.length - 1].accn;
+      const scoped = rows.filter(r => r.accn === latestAccn);
+      if (scoped.length >= 2) rows = scoped;
     }
-    return null;
-  };
+
+    const map = new Map();
+    for (const r of rows) map.set(parseInt(r.end.slice(0, 4)), r.val);
+    return { unit: unitKey, map };
+  });
 
   const SPLIT_SENSITIVE = new Set(['shares']);
 
@@ -450,7 +512,8 @@ export async function fetchUpstreams(symbol, refresh, timeseries, summaryP = nul
 
   // yahooSummary renews a crumb Yahoo has stopped accepting. A timeseries call
   // that failed alongside it was using the old one, so it gets a second try.
-  const ts = early.ts.then(r => r || timeseries(symbol, refresh).catch(() => null));
+  const ts = early.ts.then(r => r || timeseries(symbol, refresh).catch(() => null))
+    .then(r => fillTimeseries(r, summary));
   return { summary, cik, ts };
 }
 
@@ -470,6 +533,17 @@ export async function resolveMetrics(symbol, env, refresh = false, summaryP = nu
     cik ? edgarFacts(cik, refresh).catch(() => null) : Promise.resolve(null),
     tsP,
   ]);
+
+  // A filing series that ends before Yahoo's is a tag the company has dropped.
+  if (edgar && ts) {
+    for (const [field, tsField] of [
+      ['revenue', 'totalRevenue'], ['net_income', 'netIncome'], ['equity', 'stockholdersEquity'],
+      ['gross_profit', 'grossProfit'], ['shares', 'dilutedAverageShares'],
+      ['cfo', 'operatingCashFlow'], ['capex', 'capitalExpenditure'], ['debt', 'totalDebt'],
+    ]) {
+      if (newestYear(edgar[field]) < newestYear(ts[tsField])) delete edgar[field];
+    }
+  }
 
   // ── EDGAR first for anything audited ──
   if (edgar) {
@@ -496,7 +570,9 @@ export async function resolveMetrics(symbol, env, refresh = false, summaryP = nu
     if (!m.fcf_series) {
       // Yahoo publishes FCF directly; fall back to CFO − capex if absent.
       const direct = lastN(ts.freeCashFlow);
-      const derived = diffSeries(ts.operatingCashFlow, ts.capitalExpenditure);
+      // (CFO + capex: Yahoo signs capital expenditure negative.)
+      const spend = ts.capitalExpenditure && new Map([...ts.capitalExpenditure].map(([y, v]) => [y, Math.abs(v)]));
+      const derived = diffSeries(ts.operatingCashFlow, spend);
       const series = direct.length >= 2 ? direct : (derived?.length >= 2 ? derived : null);
       if (series) m.fcf_series = { value: series, source: 'yahoo-ts' };
     }
@@ -633,7 +709,7 @@ export async function resolveMetrics(symbol, env, refresh = false, summaryP = nu
     yahoo_ok: ok,
     yahoo_err: summary?._err || null,
     ts_ok: !!ts,
-    ts_fields: ts ? Object.keys(ts) : [],
+    ts_fields: ts ? Object.keys(ts).filter(k => ts[k] instanceof Map) : [],
     fcf_source: m.fcf_series?.source || null,
     eps_source: m.eps_cagr?.source || null,
     roic_basis: m.roic?.basis || 'earnings',

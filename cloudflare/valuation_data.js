@@ -61,7 +61,7 @@
 // ────────────────────────────────────────────────────────────────────────
 
 import { cachedJson, TTL, statsSnapshot } from './screener_cache.js';
-import { yahooCrumb, setSecContact, secContactSet, companyFacts, fetchUpstreams } from './screener_data.js';
+import { yahooCrumb, setSecContact, secContactSet, companyFacts, fetchUpstreams, newestAlias, TS_STAND_INS } from './screener_data.js';
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
@@ -94,7 +94,8 @@ const yearsOf = (...maps) => {
 // ─── SEC EDGAR ───────────────────────────────────────────────────────────────
 
 // Companies rotate tags between filings and IFRS filers use a different
-// taxonomy entirely, so each field is an ordered alias list — first hit wins.
+// taxonomy entirely, so each field is an ordered alias list — the one
+// reaching the most recent year wins (newestAlias).
 // `op_income` is the addition over the screener's set: a DCF interpolates
 // operating margin toward a target, so EBIT is load-bearing here and unused
 // there.
@@ -251,42 +252,39 @@ export async function valuationFacts(cik, refresh = false) {
   // tag added to TAGS above must be added in screener_data.js too.
   const d = await companyFacts(cik, refresh);
 
-  const pull = (aliases, singleFiling = false) => {
-    for (const [taxonomy, tag] of aliases) {
-      const units = d.facts?.[taxonomy]?.[tag]?.units;
-      if (!units) continue;
-      const unitKey = Object.keys(units).find(u => /^[A-Z]{3}$/.test(u)) || Object.keys(units)[0];
-      let rows = (units[unitKey] || []).filter(r => {
-        if (!['10-K', '20-F', '40-F'].includes(r.form) || !r.end) return false;
-        if (!r.start) return true;                       // instant concept
-        const days = (new Date(r.end) - new Date(r.start)) / 864e5;
-        return days > 300 && days < 400;                 // annual duration only
-      });
-      if (!rows.length) continue;
+  const pull = (aliases, singleFiling = false) => newestAlias(aliases, ([taxonomy, tag]) => {
+    const units = d.facts?.[taxonomy]?.[tag]?.units;
+    if (!units) return null;
+    const unitKey = Object.keys(units).find(u => /^[A-Z]{3}$/.test(u)) || Object.keys(units)[0];
+    let rows = (units[unitKey] || []).filter(r => {
+      if (!['10-K', '20-F', '40-F'].includes(r.form) || !r.end) return false;
+      if (!r.start) return true;                       // instant concept
+      const days = (new Date(r.end) - new Date(r.start)) / 864e5;
+      return days > 300 && days < 400;                 // annual duration only
+    });
+    if (!rows.length) return null;
 
-      rows.sort((a, b) => (a.filed || '').localeCompare(b.filed || '') || a.end.localeCompare(b.end));
+    rows.sort((a, b) => (a.filed || '').localeCompare(b.filed || '') || a.end.localeCompare(b.end));
 
-      if (singleFiling) {
-        const latestAccn = rows[rows.length - 1].accn;
-        const scoped = rows.filter(r => r.accn === latestAccn);
-        if (scoped.length >= 2) rows = scoped;
-      }
-
-      // Later filings restate earlier ones; iterating filed-ascending means the
-      // most recently filed value for a given period end wins.
-      const map = new Map();
-      const ends = new Map();
-      for (const r of rows) {
-        const y = parseInt(r.end.slice(0, 4));
-        map.set(y, r.val);
-        ends.set(y, r.end);
-      }
-      // `all` is every row for this unit, unfiltered by form — the 10-Qs are
-      // where a split that post-dates the last 10-K becomes visible.
-      return { unit: unitKey, map, ends, all: units[unitKey] || [] };
+    if (singleFiling) {
+      const latestAccn = rows[rows.length - 1].accn;
+      const scoped = rows.filter(r => r.accn === latestAccn);
+      if (scoped.length >= 2) rows = scoped;
     }
-    return null;
-  };
+
+    // Later filings restate earlier ones; iterating filed-ascending means the
+    // most recently filed value for a given period end wins.
+    const map = new Map();
+    const ends = new Map();
+    for (const r of rows) {
+      const y = parseInt(r.end.slice(0, 4));
+      map.set(y, r.val);
+      ends.set(y, r.end);
+    }
+    // `all` is every row for this unit, unfiltered by form — the 10-Qs are
+    // where a split that post-dates the last 10-K becomes visible.
+    return { unit: unitKey, map, ends, all: units[unitKey] || [] };
+  });
 
   const out = { currency: null, entityName: d.entityName, ends: new Map(), split_adjustment: 1 };
   for (const [field, aliases] of Object.entries(TAGS)) {
@@ -315,11 +313,13 @@ export async function valuationFacts(cik, refresh = false) {
 // widening the screener's list, so a change here cannot slow down scoring.
 const TS_FIELDS = [
   'annualTotalRevenue', 'annualGrossProfit', 'annualOperatingIncome',
-  'annualNetIncome', 'annualDilutedAverageShares',
+  'annualNetIncome', 'annualDilutedAverageShares', ...TS_STAND_INS,
 ];
 
 export async function valuationTimeseries(symbol, refresh = false) {
-  const { crumb, cookie } = await yahooCrumb();
+  // This endpoint also answers without a crumb, so a refused handshake
+  // (Yahoo rate-limits it) must not cost us the statements.
+  const { crumb, cookie } = await yahooCrumb().catch(() => ({ crumb: '', cookie: '' }));
   const now = Math.floor(Date.now() / 1000);
   const url = `https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${encodeURIComponent(symbol)}` +
               `?symbol=${encodeURIComponent(symbol)}&type=${TS_FIELDS.join(',')}` +
@@ -327,7 +327,7 @@ export async function valuationTimeseries(symbol, refresh = false) {
   // period2 is "now" and the crumb rotates — neither belongs in the cache key,
   // or every key is unique and the cache does nothing.
   const d = await cachedJson(url, { headers: { 'User-Agent': BROWSER_UA, 'Cookie': cookie } },
-    { ttl: TTL.YF_TIMESERIES, ms: 12000, refresh, key: `yf-ts-val:${symbol}` });
+    { ttl: TTL.YF_TIMESERIES, ms: 12000, refresh, key: `yf-ts-val:v2:${symbol}` });
   const results = d?.timeseries?.result || [];
 
   const out = {};
@@ -338,6 +338,7 @@ export async function valuationTimeseries(symbol, refresh = false) {
     for (const point of r[key]) {
       if (!point?.asOfDate || point.reportedValue?.raw == null) continue;
       map.set(parseInt(point.asOfDate.slice(0, 4)), point.reportedValue.raw);
+      if (point.currencyCode) out.currency = point.currencyCode;
     }
     if (map.size) out[key.replace(/^annual/, '').replace(/^./, c => c.toLowerCase())] = map;
   }
@@ -371,6 +372,21 @@ export async function resolveValuationInputs(symbol, env, refresh = false) {
     cik ? valuationFacts(cik, refresh).catch(() => null) : Promise.resolve(null),
     tsP,
   ]);
+
+  // ── ADRs: ordinary shares → the units the price is quoted in ──
+  // One TSMC ADR is five ordinary shares, so the ordinary count reads 5.0x the
+  // market-implied one. Only that shape is converted; anything else is left
+  // for the reconciliation gate to refuse.
+  let adsRatio = 1;
+  if (ts?.shares_ordinary && marketOk && summary.mktcap_native && summary.price) {
+    const counts = ts.dilutedAverageShares;
+    const ratio = counts.get(Math.max(...counts.keys())) / (summary.mktcap_native / summary.price);
+    const whole = Math.round(ratio);
+    if (whole >= 2 && Math.abs(ratio / whole - 1) <= SPLIT_TOLERANCE) {
+      adsRatio = whole;
+      ts.dilutedAverageShares = new Map([...counts].map(([y, v]) => [y, v / whole]));
+    }
+  }
 
   // ── Merge per field, per year. EDGAR first: it is audited. ──
   const tsAlias = {
@@ -421,7 +437,9 @@ export async function resolveValuationInputs(symbol, env, refresh = false) {
   // the CURRENT rate that has to line up with the CURRENT price. Restating a
   // seven-year history at seven different rates would make the growth rates the
   // model reads mean something other than the growth the company reported.
-  const reportCcy = edgar?.currency || (marketOk ? summary.currency : null) || 'USD';
+  // Yahoo states the filing currency too. Without it a company with no SEC
+  // filings was assumed to report in the currency it trades in (Maersk: USD vs DKK).
+  const reportCcy = edgar?.currency || ts?.currency || (marketOk ? summary.currency : null) || 'USD';
   const quoteCcy = marketOk ? summary.currency : null;
   const needsFx = !!(quoteCcy && reportCcy && quoteCcy !== reportCcy);
 
@@ -472,6 +490,7 @@ export async function resolveValuationInputs(symbol, env, refresh = false) {
   if (splitAdj !== 1 && sources.shares) {
     sources.shares = `${sources.shares}(split-adjusted ${splitAdj}x)`;
   }
+  if (adsRatio !== 1 && sources.shares === 'yahoo-ts') sources.shares = `yahoo-ts(${adsRatio} shares per ADR)`;
   if (needsFx) {
     for (const f of MONEY_FIELDS) {
       if (sources[f]) sources[f] = `${sources[f]}(${reportCcy}→${quoteCcy})`;
@@ -554,7 +573,7 @@ export async function resolveValuationInputs(symbol, env, refresh = false) {
       edgar_ok: !!edgar,
       sec_contact: secContactSet(),
       ts_ok: !!ts,
-      ts_fields: ts ? Object.keys(ts) : [],
+      ts_fields: ts ? Object.keys(ts).filter(k => ts[k] instanceof Map) : [],
       market_ok: marketOk,
       market_err: summary?._err || null,
       field_sources: sources,
