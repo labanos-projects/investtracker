@@ -85,8 +85,14 @@ function valueRisingBank(d) {
   return d.years.length >= 3 && ni.every((v, i) => v !== null && (i === 0 || v > ni[i - 1])) && d.ttm.net_income > 0;
 }
 
-/** The bucket the numbers point to. Order matters: the first match wins. */
-function valueBucket(d) {
+/** Signs that sales or profit come and go with a cycle. Limits: docs/VALUE_VIEW.md. */
+function valueCycleSigns(t) {
+  // Heavy capex alone is not a cycle: it counts when sales have also stalled.
+  return [t.worstYear <= -0.08, t.marginFall >= 0.20, t.capex >= 0.20 && t.worstYear < 0.05].filter(Boolean).length;
+}
+
+/** The bucket the numbers point to. Order matters: the first match wins. `ignoreCycle` skips the cyclical rule. */
+function valueBucket(d, ignoreCycle = false) {
   const t = valueTraits(d), ind = d.industry || '';
   if (/^(Banks|Insurance)/.test(ind) && !/Brokers/.test(ind)) return 'bank';
   if (t.margin === null) return d.ttm.net_income > 0 ? 'bank' : 'early';
@@ -97,10 +103,24 @@ function valueBucket(d) {
   if (t.margin < 0 && !(reinvests && t.margin > -0.30)) return 'early';
   // Drug companies' R&D mostly replaces expiring patents: a cost, not hidden profit.
   if (reinvests && !/^(Drug|Biotech)/.test(ind)) return 'reinvesting';
-  // Heavy capex alone is not a cycle: it counts when sales have also stalled.
-  if (t.worstYear <= -0.08 || t.marginFall >= 0.20 || (t.capex >= 0.20 && t.worstYear < 0.05)) return 'cyclical';
+  if (!ignoreCycle && valueCycleSigns(t) > 0) return 'cyclical';
   return 'compounder';
 }
+
+/**
+ * The other bucket that fits a borderline company, or null. Two cases, both about
+ * whether growth may be counted: a cyclical company with a single sign of a cycle that
+ * has still grown 10% a year (TSMC), and a growing one whose margin is 20 points above
+ * its recent low (NVIDIA).
+ */
+function valueOtherBucket(d, auto) {
+  const t = valueTraits(d);
+  if (auto === 'cyclical') return valueCycleSigns(t) === 1 && t.growth >= 0.10 ? valueBucket(d, true) : null;
+  return valueMarginPeak(t) && (auto === 'compounder' || auto === 'reinvesting') ? 'cyclical' : null;
+}
+
+/** Today's margin is 20 points or more above the lowest recent year, which was not a loss. */
+const valueMarginPeak = t => t.lowMargin > 0 && t.margin - t.lowMargin >= 0.20;
 
 /** Starting points for the two sliders, in %, each with the reason shown under it. */
 function valueStart(d, bucket) {
@@ -176,7 +196,7 @@ function valueWarnings(d, bucket, view) {
     w.push(`Capex is ${p(t.capex)} of revenue and more than twice depreciation. Depreciation will catch up, so today’s margin may not last.`);
   if (bucket === 'bank' && view.clean && view.power && view.power / view.clean > 1.4)
     w.push(`Earnings were much lower in the early years of the average. On the last 12 months alone the yield is ${(100 / view.clean).toFixed(1).replace('.', ',')}%.`);
-  if ((bucket === 'compounder' || bucket === 'reinvesting') && t.lowMargin > 0 && t.margin - t.lowMargin >= 0.20)
+  if ((bucket === 'compounder' || bucket === 'reinvesting') && valueMarginPeak(t))
     w.push(`The operating margin is ${p(t.margin)}, up from ${p(t.lowMargin)} within a few years. If it falls back, so does the yield${view.neededMargin > 0 && view.neededMargin < t.margin * 100 ? `: at this growth it drops below ${VALUE_HURDLE}% once the margin is under ${Math.round(view.neededMargin)}%` : ''}.`);
   if (bucket === 'bank' && view.rising)
     w.push('Profit has risen every year, so the test uses the last 12 months instead of an average. Good years can hide loan losses that only show up later, above all when lending grows fast.');
@@ -231,9 +251,30 @@ function valueFacts(d, bucket) {
 function valueResolve(d, mine) {
   const auto = valueBucket(d);
   const bucket = VALUE_BUCKETS[mine?.bucket] ? mine.bucket : auto;
-  const start = valueStart(d, bucket);
-  const growth = mine?.growth ?? start.growth, margin = mine?.margin ?? start.margin;
-  return { auto, bucket, start, growth, margin, view: valueView(d, bucket, { growth, margin }) };
+  const at = (b, own) => {
+    const start = valueStart(d, b);
+    const growth = own?.growth ?? start.growth, margin = own?.margin ?? start.margin;
+    return { bucket: b, start, growth, margin, view: valueView(d, b, { growth, margin }) };
+  };
+  const chosen = at(bucket, mine), other = valueOtherBucket(d, auto);
+  // Both sides of a borderline company, only when the choice decides the verdict. Judged
+  // on the automatic assumptions, so the pair does not come and go with the sliders.
+  const pair = other ? [at(auto), at(other)] : null;
+  const options = pair && pair[0].view.verdict !== pair[1].view.verdict
+    ? pair.map(o => (o.bucket === bucket ? chosen : o)) : null;
+  return { auto, ...chosen, options };
+}
+
+/** What has to come true for one side of a borderline company, in plain words. */
+function valueBelief({ bucket, growth, margin, view }) {
+  const p = v => String(v).replace('.', ',') + '%';
+  const sales = growth > 0 ? `Sales keep growing ${p(growth)} a year for three years` : 'Sales stop growing';
+  const profit = bucket === 'cyclical' ? `the margin settles around ${p(margin)}` : `the margin stays around ${p(margin)}`;
+  const need = view.neededMargin;
+  const limit = need == null || need > 75 ? '' : need <= margin
+    ? ` The margin can fall to ${Math.round(need)}% before the yield drops below ${VALUE_HURDLE}%.`
+    : ` It would take a margin of ${Math.round(need)}% to reach ${VALUE_HURDLE}%.`;
+  return `${sales} and ${profit}.${limit}`;
 }
 
 /** Best yield first; companies without a price test after the rest, by name. */

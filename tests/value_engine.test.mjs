@@ -8,8 +8,8 @@ import vm from 'node:vm';
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(new URL('../value_engine.js', import.meta.url), 'utf8') +
-  ';this.e = { valueBucket, valueStart, valueView, valueWarnings, valueFacts, valueResolve, valueByYield }', ctx);
-const { valueBucket, valueStart, valueView, valueWarnings, valueFacts, valueResolve, valueByYield } = ctx.e;
+  ';this.e = { valueBucket, valueStart, valueView, valueWarnings, valueFacts, valueResolve, valueByYield, valueBelief }', ctx);
+const { valueBucket, valueStart, valueView, valueWarnings, valueFacts, valueResolve, valueByYield, valueBelief } = ctx.e;
 
 const company = (o) => ({
   industry: 'Software - Infrastructure', currency: 'USD', reporting_currency: 'USD', notes: [],
@@ -156,4 +156,25 @@ test('one big deal, or missing figures, does not make a serial acquirer', () => 
   assert.equal(run(d).s.margin, 30);
   d.years.forEach(y => { y.acquisitions = null; }); d.ttm.amortisation = null;
   assert.equal(run(d).s.margin, 30);
+});
+
+test('a borderline company shows both buckets, and the user picks the one that counts', () => {
+  const tsmc = company({ industry: 'Semiconductors', mktcap: 1801, ttm: { revenue: 149.8, gross: 92, op_income: 86.9, rd: 9, capex: -51, depreciation: 25, tax_rate: 0.17 },
+    years: [[2022, 68.6, 34.3], [2023, 65.5, 28.2], [2024, 87.7, 40.3], [2025, 115.4, 58.9]] });
+  const auto = valueResolve(tsmc, null);
+  assert.equal(auto.bucket, 'cyclical');
+  assert.equal(auto.options.map(o => `${o.bucket} ${o.view.verdict}`).join(), 'cyclical fail,compounder pass');
+  assert.match(valueBelief(auto.options[0]), /^Sales stop growing and the margin settles around .* It would take/);
+  assert.match(valueBelief(auto.options[1]), /^Sales keep growing 15% a year .* can fall to \d+%/);
+  // Picking the other side, with its own growth: the pair stays, and the card shows the user's figures.
+  const mine = valueResolve(tsmc, { bucket: 'compounder', growth: 20, margin: null });
+  assert.equal(mine.options[1].growth, 20); assert.equal(mine.options[1].view.earnYield, mine.view.earnYield);
+  assert.equal(mine.options[0].view.earnYield, auto.view.earnYield);
+});
+
+test('two signs of a cycle, or a choice that changes nothing, is not borderline', () => {
+  const chips = company({ industry: 'Semiconductors', ttm: { revenue: 37, gross: 15, op_income: 10, capex: -14 },
+    years: [[2022, 20, 9], [2023, 15, 1], [2024, 25, 5], [2025, 37, 10]] });
+  assert.equal(valueResolve(chips, null).bucket, 'cyclical'); assert.equal(valueResolve(chips, null).options, null);
+  assert.equal(valueResolve(googl, null).options, null);
 });

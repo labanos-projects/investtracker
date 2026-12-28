@@ -92,7 +92,8 @@ function ValuePanel({ ticker, yhTicker, user }) {
       <button onClick={() => setAttempt(a => a + 1)} className="text-blue-500 font-medium hover:underline">Try again</button>
     </div>);
 
-  const { auto, bucket, start, growth, margin, view: v } = valueResolve(data, mine);
+  const { auto, bucket, start, growth, margin, view: v, options } = valueResolve(data, mine);
+  const pick = b => change({ bucket: b === auto ? null : b, growth: null, margin: null });
   const tone   = VALUE_TONE[v.verdict];
   const warnings = valueWarnings(data, bucket, v);
   const isBank = bucket === 'bank', isEarly = bucket === 'early';
@@ -138,11 +139,31 @@ function ValuePanel({ ticker, yhTicker, user }) {
         ))}
       </div>
 
+      {options && (
+        <div className="border-t border-gray-100 mt-4 pt-3">
+          <div className="text-[13px] font-semibold text-gray-900">Borderline: two buckets fit</div>
+          <p className="text-[12px] text-gray-500 mt-0.5 mb-2">The figures can’t settle it, and it decides the price test. Pick the one you believe.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {options.map(o => (
+              <button key={o.bucket} aria-pressed={o.bucket === bucket} onClick={() => o.bucket !== bucket && pick(o.bucket)}
+                className={`text-left rounded-lg border px-3 py-2.5 ${o.bucket === bucket ? 'border-gray-900 bg-gray-50' : 'border-gray-200 hover:bg-gray-50'}`}>
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-gray-900">{VALUE_BUCKETS[o.bucket].label}</span>
+                  <span className={`text-[14px] font-semibold mono ${VALUE_TONE[o.view.verdict].text}`}>{o.view.earnYield < 0 ? '−' : ''}{n(Math.abs(o.view.earnYield), 1)}%</span>
+                </span>
+                <span className="block text-[12px] text-gray-600 mt-1">{valueBelief(o)}</span>
+                <span className="block text-[11px] text-gray-400 mt-1">{o.bucket !== bucket ? 'Use this one' : mine.bucket === null ? 'Counts now (automatic)' : 'Counts now (your choice)'}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="border-t border-gray-100 mt-4 pt-3">
         <div className="flex items-center justify-between gap-3">
           <label htmlFor="value-bucket" className="text-[12px] text-gray-600">Bucket</label>
           <select id="value-bucket" value={bucket}
-            onChange={e => change({ bucket: e.target.value === auto ? null : e.target.value, growth: null, margin: null })}
+            onChange={e => pick(e.target.value)}
             className="text-[13px] font-medium border border-gray-200 rounded-lg px-2 py-1.5 bg-white">
             {Object.entries(VALUE_BUCKETS).map(([k, b]) => <option key={k} value={k}>{b.label}{k === auto ? ' (automatic)' : ''}</option>)}
           </select>

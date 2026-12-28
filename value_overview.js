@@ -67,6 +67,7 @@ function ValueOverviewRow({ c, showBucket, onOpen }) {
   // A pass can rest on a margin the company has never earned; say so in the list too.
   const today = valueTraits(c.data).margin;
   const leap = v.earnYield != null && c.bucket !== 'bank' && today !== null && c.margin >= today * 100 + 5;
+  const other = c.options?.some(o => o.bucket === c.bucket) ? c.options.find(o => o.bucket !== c.bucket) : null;
   const pc = x => `${x < 0 ? '−' : ''}${n(Math.abs(x), 0)}%`;
   const answered = Object.keys(c.answers).length + Object.keys(c.draft).length > 0;
   const own = c.mine && (c.mine.bucket !== null || c.mine.growth !== null || c.mine.margin !== null);
@@ -79,6 +80,7 @@ function ValueOverviewRow({ c, showBucket, onOpen }) {
           <span className="block text-[11px] text-gray-400 truncate">{c.company}</span>
           {(showBucket || own) && <span className="block text-[11px] text-gray-500">
             {[showBucket && VALUE_BUCKETS[c.bucket].label, own && 'your assumptions'].filter(Boolean).join(' · ')}</span>}
+          {other && <span className="block text-[11px] text-amber-700">borderline: {other.view.earnYield < 0 ? '−' : ''}{n(Math.abs(other.view.earnYield), 1)}% as {VALUE_BUCKETS[other.bucket].label.toLowerCase()}</span>}
           {leap && <span className="block text-[11px] text-amber-700">counts on a {pc(c.margin)} margin, {pc(today * 100)} today</span>}
         </button>
         {/* No room for a column of its own on a phone. */}
