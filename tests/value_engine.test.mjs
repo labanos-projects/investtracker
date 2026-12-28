@@ -57,6 +57,17 @@ test('a sales drop makes it cyclical: average margin, no growth', () => {
   assert.equal(b, 'cyclical'); assert.equal(s.growth, 0); assert.equal(s.margin, 21.5); assert.equal(v.verdict, 'pass');
 });
 
+test('a margin that climbed is not a cycle but gets a warning; one that fell is a cycle', () => {
+  const nvda = company({ industry: 'Semiconductors', mktcap: 3410, ttm: { revenue: 361.8, gross: 268, op_income: 238.8, rd: 24, tax_rate: 0.16 },
+    years: [[2023, 27, 5.7], [2024, 60.9, 33], [2025, 130.5, 81.5], [2026, 215.9, 130.4]] });
+  const { b, s, v } = run(nvda);
+  assert.equal(b, 'compounder'); assert.equal(s.growth, 15); assert.equal(s.margin, 66); assert.equal(v.verdict, 'pass');
+  assert.match(valueWarnings(nvda, b, v).join(' '), /margin is 66%, up from 21%.*under 3\d%/);
+  const chips = ttm => company({ industry: 'Semiconductors', ttm: { revenue: 32, gross: 15, op_income: ttm },
+    years: [[2022, 28, 9.8], [2023, 29, 10], [2024, 30, 10.5], [2025, 31, 10.8]] });
+  assert.equal(run(chips(11)).b, 'compounder'); assert.equal(run(chips(4)).b, 'cyclical');   // fell only in the last 12 months
+});
+
 test('heavy capex without a stall is not a cycle, and unreported R&D still counts as reinvesting', () => {
   const amzn = company({ industry: 'Internet Retail', ttm: { revenue: 797, gross: 410, op_income: 104, marketing: 48, capex: -215, depreciation: 80 },
     years: [[2022, 514, 12], [2023, 575, 37], [2024, 638, 69], [2025, 717, 80]] });

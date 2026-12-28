@@ -68,7 +68,10 @@ function valueTraits(d) {
     capex: t.capex == null ? null : share(Math.abs(t.capex)),
     worstYear: drops.length ? Math.min(...drops) : null,
     avgMargin: margins.length ? margins.reduce((a, b) => a + b, 0) / margins.length : null,
-    marginSwing: margins.length >= 3 ? Math.max(...margins) - Math.min(...margins) : null,
+    lowMargin: margins.length >= 3 ? Math.min(...margins) : null,
+    // The largest fall from an earlier year's margin, the last twelve months included.
+    // A fall, not a range: NVIDIA's climb from 21% to 66% is not a cycle.
+    marginFall: margins.length >= 3 ? Math.max(...[...margins, share(op)].map((m, i, all) => m === null ? 0 : Math.max(...all.slice(0, i + 1)) - m)) : null,
   };
 }
 
@@ -95,7 +98,7 @@ function valueBucket(d) {
   // Drug companies' R&D mostly replaces expiring patents: a cost, not hidden profit.
   if (reinvests && !/^(Drug|Biotech)/.test(ind)) return 'reinvesting';
   // Heavy capex alone is not a cycle: it counts when sales have also stalled.
-  if (t.worstYear <= -0.08 || t.marginSwing >= 0.20 || (t.capex >= 0.20 && t.worstYear < 0.05)) return 'cyclical';
+  if (t.worstYear <= -0.08 || t.marginFall >= 0.20 || (t.capex >= 0.20 && t.worstYear < 0.05)) return 'cyclical';
   return 'compounder';
 }
 
@@ -173,6 +176,8 @@ function valueWarnings(d, bucket, view) {
     w.push(`Capex is ${p(t.capex)} of revenue and more than twice depreciation. Depreciation will catch up, so today’s margin may not last.`);
   if (bucket === 'bank' && view.clean && view.power && view.power / view.clean > 1.4)
     w.push(`Earnings were much lower in the early years of the average. On the last 12 months alone the yield is ${(100 / view.clean).toFixed(1).replace('.', ',')}%.`);
+  if ((bucket === 'compounder' || bucket === 'reinvesting') && t.lowMargin > 0 && t.margin - t.lowMargin >= 0.20)
+    w.push(`The operating margin is ${p(t.margin)}, up from ${p(t.lowMargin)} within a few years. If it falls back, so does the yield${view.neededMargin > 0 && view.neededMargin < t.margin * 100 ? `: at this growth it drops below ${VALUE_HURDLE}% once the margin is under ${Math.round(view.neededMargin)}%` : ''}.`);
   if (bucket === 'bank' && view.rising)
     w.push('Profit has risen every year, so the test uses the last 12 months instead of an average. Good years can hide loan losses that only show up later, above all when lending grows fast.');
   if (bucket !== 'bank' && valueAcquirer(d)) {
