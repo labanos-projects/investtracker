@@ -68,8 +68,10 @@
 // v29 – both AI endpoints check the login while the filings load instead of
 //       before (the valuation endpoint never checked it at all until saving),
 //       and ?stream=1 reports each part as it lands. See respondStaged().
+// v30 – ?value_view=SYMBOL : the figures behind the Value 3.0 view. See value_data.js.
 import { scoreTicker } from './screener_score.js';
 import { yahooSummary } from './screener_data.js';
+import { resolveValueInputs } from './value_data.js';
 import { generateValuation } from './valuation_model.js';
 import { ALLOWED_MODELS } from './gemini.js';
 import { companyNews } from './news.js';
@@ -302,6 +304,20 @@ export default {
         insider_own:  summary?.insider_own ?? null,
         summary_ok:   !!summary,
       }), { headers: { 'Content-Type': 'application/json', ...corsHeaders } });
+    }
+
+    // ── Value 3.0 view: ?value_view=SYMBOL ────────────────────────────────────────────────
+    // Free lookups only, no AI. Buckets and yields are worked out in the browser.
+    const valueSym = url.searchParams.get('value_view');
+    if (valueSym) {
+      const json = (status, body) => new Response(JSON.stringify(body), {
+        status, headers: { 'Content-Type': 'application/json', ...corsHeaders },
+      });
+      try {
+        return json(200, await resolveValueInputs(valueSym.toUpperCase().trim(), url.searchParams.get('refresh') === '1'));
+      } catch (e) {
+        return json(502, { error: String(e.message || e) });
+      }
     }
 
     // ── News endpoint ─────────────────────────────────────────────────────────────────────

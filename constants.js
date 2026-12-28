@@ -15,6 +15,7 @@ const WATCHLISTS_API      = API_BASE + 'watchlists.php';
 const WATCHLIST_ITEMS_API = API_BASE + 'watchlist_items.php';
 const SCREENER_API        = API_BASE + 'screener.php';
 const QUOTES_API          = API_BASE + 'quotes.php';
+const VALUE_VIEWS_API     = API_BASE + 'value_views.php';
 const ACCOUNT_API         = API_BASE + 'account.php';
 const ME_API              = API_BASE + 'me.php';
 const TOKENS_API          = API_BASE + 'tokens.php';   // MCP access tokens + connected AI apps

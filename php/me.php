@@ -64,6 +64,7 @@ case 'delete':
         $pdo->exec("DELETE FROM portfolio WHERE portfolio_id IN ($pf)");
         $pdo->exec("DELETE FROM portfolio_snapshots WHERE portfolio_id IN ($pf)");
         $pdo->exec("DELETE FROM investment_notes WHERE user_id = $uid");
+        $pdo->exec("DELETE FROM value_views WHERE user_id = $uid");
         $pdo->exec("DELETE FROM portfolios WHERE user_id = $uid");
         $pdo->exec("DELETE FROM watchlist_items WHERE watchlist_id IN ($wl)");
         $pdo->exec("DELETE FROM watchlists WHERE user_id = $uid");
