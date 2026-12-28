@@ -26,7 +26,7 @@ require reading the XBRL parser and vice versa.
 | `php/**`, the schema, auth | [docs/BACKEND.md](docs/BACKEND.md) |
 | `cloudflare/screener_*.js` | [docs/SCREENER.md](docs/SCREENER.md) |
 | `cloudflare/valuation_*.js` | [docs/VALUATION.md](docs/VALUATION.md) |
-| `value.js`, `value_engine.js`, `cloudflare/value_data.js` | [docs/VALUE_VIEW.md](docs/VALUE_VIEW.md) |
+| `value.js`, `value_questions.js`, `value_engine.js`, `cloudflare/value_*.js` | [docs/VALUE_VIEW.md](docs/VALUE_VIEW.md) |
 | Anything that fetches fundamentals (EDGAR, Yahoo, Gemini, caching) | [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) |
 | Adding or calling an endpoint | [docs/API.md](docs/API.md) |
 
@@ -101,6 +101,7 @@ Three independently deployed components:
 ├── insights.js             # PieChart + InsightsPanel (portfolio allocation)
 ├── valuations.js           # NewsPanel + ValuationPanel (DCF model UI)
 ├── value_engine.js         # Value 3.0: buckets and maths (plain JS, no React)
+├── value_questions.js      # Business and Management questions in the Value 3.0 section
 ├── value.js                # ValuePanel — the Value 3.0 section on the company page
 ├── tests/                  # node --test tests/*.test.mjs
 ├── watchlist.js            # WatchlistView, WatchlistItemRow, WatchlistAddModal
@@ -123,6 +124,7 @@ Three independently deployed components:
 │   │                       # detection + market reconciliation gate
 │   ├── valuation_model.js  # DCF orchestrator — grounded research, then
 │   │                       # structured assumptions, then sanity flags
+│   ├── value_questions.js  # AI drafts for the Business and Management questions
 │   ├── value_data.js       # Figures for the Value 3.0 view (Yahoo only)
 │   ├── wrangler.toml       # Wrangler config (worker name: yf-proxy)
 │   └── README.md           # Cloudflare Worker endpoint documentation
@@ -150,6 +152,7 @@ Three independently deployed components:
 │   ├── watchlists.php      # Watchlist CRUD (named lists, no transactions)
 │   ├── watchlist_items.php # Watchlist item CRUD (ticker, target_price, note)
 │   ├── value_views.php     # The user's own choices in the Value 3.0 view
+│   ├── value_questions.php # AI drafts + the user's own Business/Management answers
 │   ├── screener.php        # Screener result CRUD
 │   ├── quotes.php          # Last known quote per symbol (fallback when the Worker fails)
 │   └── sql.php             # Admin SQL proxy for Claude (Bearer-auth, blocks DDL)

@@ -142,3 +142,34 @@ function valueWarnings(d, bucket, view) {
   if (bucket !== 'bank' && bucket !== 'early' && !view.taxKnown) w.push('No usual tax rate was found, so 21% is assumed.');
   return w;
 }
+
+/** The figure behind each Business and Management question, or null when there is none. */
+function valueFacts(d, bucket) {
+  const t = valueTraits(d), isBank = bucket === 'bank';
+  const p = (v, dec = 0) => (v < 0 ? '−' : '') + (Math.abs(v) * 100).toFixed(dec).replace('.', ',') + '%';
+  const join = (...parts) => parts.filter(Boolean).join(' · ') || null;
+  const amount = v => (v >= 1e9 ? `${(v / 1e9).toFixed(v >= 1e10 ? 0 : 1).replace('.', ',')}bn` : `${Math.round(v / 1e6)}m`);
+  const ofSales = v => (d.ttm.revenue > 0 && valueNum(v) !== null ? Math.abs(v) / d.ttm.revenue : null);
+  const held = d.years.filter(y => y.shares > 0);
+  const a = held[0], z = held[held.length - 1];
+  const issued = held.length >= 2 ? Math.pow(z.shares / a.shares, 1 / (z.year - a.year)) - 1 : null;
+  const margins = d.years.filter(y => y.revenue > 0 && valueNum(y.op_income) !== null).map(y => y.op_income / y.revenue);
+  const pay = ofSales(d.ttm.stock_pay), rd = ofSales(d.ttm.rd);
+  // Yahoo's insider figure counts anyone who must report a holding, so an anchor
+  // shareholder can be in it (Jyske Bank: 28.7%, mostly a foundation), or not (Novo Nordisk).
+  // Hence "insider-held", never "managers own".
+  return {
+    share: d.ttm.revenue > 0 ? `Own sales ${amount(d.ttm.revenue)} ${d.currency}` : null,
+    market: t.growth === null ? null : `Own sales ${p(t.growth, 1)} a year, ${d.years.find(y => y.revenue > 0).year}–${d.years[d.years.length - 1].year}`,
+    moat: isBank
+      ? (d.balance.equity > 0 && valueNum(d.ttm.net_income) !== null ? `Return on equity ${p(d.ttm.net_income / d.balance.equity, 1)}` : null)
+      : join(margins.length >= 2 && `Operating margin ${p(Math.min(...margins))} to ${p(Math.max(...margins))} in recent years`, t.gross !== null && `gross margin ${p(t.gross)}`),
+    owners: join(
+      valueNum(d.insider_own) !== null && `Insider-held shares ${p(d.insider_own, 1)} (Yahoo)`,
+      issued !== null && `share count ${issued > 0 ? '+' : ''}${p(issued, 1)} a year`,
+      !isBank && pay !== null && `share-based pay ${p(pay, 1)} of sales`),
+    drivers: isBank
+      ? (issued === null ? null : `Share count ${issued > 0 ? '+' : ''}${p(issued, 1)} a year`)
+      : join(t.capex !== null && `Capex ${p(t.capex)} of sales`, rd !== null && `R&D ${p(rd)}`),
+  };
+}

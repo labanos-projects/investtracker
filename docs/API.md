@@ -55,6 +55,9 @@ All endpoints return JSON. Every endpoint except `auth.php`, `account.php`, `int
 | `quotes.php` | POST | `[{symbol, price, chgPct, quoteTime, tz, source}]` | Store live quotes (newer quote time wins) |
 | `value_views.php` | GET | `?ticker=X` | The user's own bucket, growth and margin for the Value 3.0 view, or `null` |
 | `value_views.php` | POST | `{ticker, bucket, growth, margin}` | Save them; `null` = automatic, all three `null` deletes the row |
+| `value_questions.php` | GET | `?ticker=X&symbol=Y` | `{draft, answers}`: the shared AI draft for the Yahoo symbol, and the user's own answers for the ticker |
+| `value_questions.php` | POST | `{ticker, question, verdict, note}` | Save an own answer; `verdict: null` removes it |
+| `value_questions.php` | POST | `{draft}` | Store a draft (called by the Worker) |
 | `screener.php` | GET | | List all screener results |
 | `screener.php` | GET | `?ticker=X` | Full result incl. `score_data` |
 | `screener.php` | POST | | Upsert (called by the Worker after scoring) |
@@ -74,6 +77,7 @@ would have returned. The HTTP status is 200 once the login is accepted. `fetchSt
 | `?symbols=AAPL,NVDA,NOVO-B.CO` | Batch real-time prices |
 | `?quote=NVDA` | Full ticker snapshot for the ticker page: price, chgPct, currency, company, sector, industry, market cap, P/E |
 | `?value_view=JYSK.CO[&refresh=1]` | Figures behind the Value 3.0 view: last 12 months, fiscal years, balance, in the quote currency. No AI. See [VALUE_VIEW.md](VALUE_VIEW.md) |
+| `?value_questions=JYSK.CO[&refresh=1][&stream=1][&dry=1]` | AI drafts for the Business and Management questions. Requires login; saved unless `dry=1` |
 | `?chart=AAPL&range=1y` | Historical chart data |
 | `?search=novo nordisk` | Ticker autocomplete |
 | `?news=AAPL` | Latest news headlines |
