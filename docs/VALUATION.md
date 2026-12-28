@@ -241,8 +241,10 @@ revenue, a loss leaves no P/E to anchor on, and growth is bought but its cost wa
   `acq_multiple` and is added to net debt; profit after interest and tax pays debt down.
 - **Value:** year-5 EBITA × EV/EBITA exit multiple, less net debt, per share, discounted. The part
   that belongs to co-owners of subsidiaries (`outside_share`) is left out.
-- **Ceiling for the base multiple:** the lower of the observed median (own, or peers' when own profit
-  is near zero) and today's multiple deflated by the margin gain. Neither → the endpoint refuses.
+- **Ceiling for the base multiple:** the lower of the company's own five-year median and today's multiple deflated by the margin gain. When own profit is near zero, the
+  median of comparable acquirers TODAY, computed live (`livePeers()`); under three → refuse.
+- **Never ask the AI for peers' multiples.** In the first real run (2026-12-28) it gave Constellation
+  28-34x while it traded at 12.2x, and so allowed CHG an exit at 24x.
 - **The maths exists twice**, in `acquirer_engine.js` (browser) and `valuation_acquirer.js`;
   `tests/acquirer.test.mjs` fails when they differ. Change both.
 - Stored in `valuation_models.basis` (NULL = standard method) and `valuation_scenarios.acq_spend` /

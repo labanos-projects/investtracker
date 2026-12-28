@@ -221,7 +221,7 @@ const FLAG_TEXT = {
   acquirer_multiple_above_ceiling:
     'The base case exits at a higher multiple than the observed one, so part of the value is a re-rating.',
   acquirer_no_multiple_range:
-    'No five-year range of multiples was found, so the exit multiple rests on today’s alone.',
+    'No range of multiples was found, so the exit multiple rests on today’s alone.',
   acquirer_margin_leap:
     'The base case needs a much higher margin than the accounts show today. Most of the value rests on that improvement.',
   acquirer_high_debt:
@@ -335,7 +335,8 @@ function ValuationQualityBanner({ model, pageCurrency }) {
               {diag.method === 'acquirer' && (
                 <div className="text-[10px] text-gray-500 mono">
                   EV/EBITA today {diag.ev_ebita_today != null ? `${diag.ev_ebita_today}x` : 'n/a'}
-                  {diag.ev_ebita_range ? ` · ${diag.ev_ebita_range.basis === 'own' ? 'own' : 'peer'} 5-year median ${diag.ev_ebita_range.median}x` : ''}
+                  {diag.ev_ebita_range ? ` · ${diag.ev_ebita_range.basis === 'own' ? 'own 5-year' : 'peers today,'} median ${diag.ev_ebita_range.median}x` : ''}
+                  {diag.ev_ebita_peers?.length > 0 && ` (${diag.ev_ebita_peers.map(p => `${p.symbol} ${p.multiple}x`).join(', ')})`}
                   {diag.base_multiple_ceiling != null ? ` · base ceiling ${diag.base_multiple_ceiling}x` : ''}
                 </div>
               )}

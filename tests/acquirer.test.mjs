@@ -81,8 +81,8 @@ test('warnings fire on the weak spots', () => {
 });
 
 test('the research lines are read, or reported missing', () => {
-  const r = W.parseResearch('…\nEV_EBITA_RANGE: low=12.5 high=30x, median=18 basis=peers\nOUTSIDE_OWNERS: 12%');
-  assert.deepEqual(r, { range: { low: 12.5, high: 30, median: 18, basis: 'peers' }, outside: 0.12 });
+  const r = W.parseResearch('…\nEV_EBITA_RANGE: low=12.5 high=30x, median=18\nOUTSIDE_OWNERS: 12%');
+  assert.deepEqual(r, { range: { low: 12.5, high: 30, median: 18, basis: 'own' }, outside: 0.12 });
   assert.deepEqual(W.parseResearch('EV_EBITA_RANGE: unknown\nOUTSIDE_OWNERS: unknown'), { range: null, outside: null });
 });
 
@@ -91,4 +91,11 @@ test('assumptions that are incomplete or in percent are refused', () => {
   assert.deepEqual(W.acquirerProblems({ scenarios: full }), []);
   assert.match(W.acquirerProblems({ scenarios: [full[0], full[1], { ...full[2], rev_growth: 12 }] }).join(), /bull: rev_growth must be a decimal/);
   assert.match(W.acquirerProblems({ scenarios: full.slice(0, 2) }).join(), /bull: scenario absent/);
+});
+
+test('peers: the median of usable multiples, and none when too few answered', () => {
+  const of = (...m) => m.map((multiple, i) => ({ symbol: String(i), multiple }));
+  assert.deepEqual(W.peerRange(of(12.2, 26.1, 15.9, 16.7)), { low: 12.2, high: 26.1, median: 16.3, basis: 'peers' });
+  assert.equal(W.peerRange(of(12.2, 26.1, 15.9)).median, 15.9);
+  assert.equal(W.peerRange(of(12.2, 334, null, 15.9)), null);
 });

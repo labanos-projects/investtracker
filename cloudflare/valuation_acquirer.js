@@ -19,10 +19,18 @@
 
 import { gemini, parseJson } from './gemini.js';
 import { cachedValue, TTL, statsSnapshot } from './screener_cache.js';
+import { resolveValueInputs } from './value_data.js';
 
 // Above this, today's EV/EBITA is large because profit is near zero, not
 // because the market pays that. Same role as NO_ANCHOR_PE_MAX.
 const MAX_USABLE_MULTIPLE = 60;
+// Listed serial acquirers that stand in when a company's own profit is too small
+// to give a multiple. Yahoo must have their amortisation, or profit is understated.
+const PEERS = {
+  software: ['CSU.TO', 'TOI.V', 'LMN.V', 'ROP'],
+  other:    ['LIFCO-B.ST', 'JDG.L', 'ROP', 'CSU.TO'],
+};
+const MIN_PEERS = 3;
 const DEBT_WARN = 4;              // base-case net debt in year 5, times EBITA
 const FUTURE_DEALS_WARN = 1 / 3;  // share of base value from purchases not made yet
 const MARGIN_LEAP_WARN = 1.5;     // base target margin against today's
@@ -116,11 +124,36 @@ export function acquirerOwnedFV(sc, b) {
 
 const usable = b => (b.ev_ebita > 0 && b.ev_ebita <= MAX_USABLE_MULTIPLE ? b.ev_ebita : null);
 
+/** Low, high and median of the peers that have a usable multiple; null when too few do. */
+export function peerRange(peers) {
+  const v = peers.map(p => p.multiple).filter(m => m > 0 && m <= MAX_USABLE_MULTIPLE).sort((a, b) => a - b);
+  if (v.length < MIN_PEERS) return null;
+  const mid = v.length / 2;
+  return { low: v[0], high: v[v.length - 1], median: round((v[Math.ceil(mid) - 1] + v[Math.floor(mid)]) / 2, 1), basis: 'peers' };
+}
+
+/**
+ * What comparable acquirers trade at TODAY, from the same source and by the same
+ * definition as everything else here. Not asked of the AI: on 2026-12-28 it put
+ * Constellation at 28-34x for CHAPTERS' sake, when it traded at 12.2x.
+ * One at a time, because Yahoo refuses bursts.
+ */
+async function livePeers(d) {
+  const peers = [];
+  for (const symbol of PEERS[/^Software/.test(d.industry || '') ? 'software' : 'other']) {
+    if (symbol === d.symbol) continue;
+    const p = await resolveValueInputs(symbol).catch(() => resolveValueInputs(symbol)).catch(() => null);
+    if (!p || p.ttm.amortisation == null) continue;
+    try { peers.push({ symbol, multiple: acquirerBasis(p).ev_ebita }); } catch { /* a figure is missing: leave it out */ }
+  }
+  return peers;
+}
+
 /** The two machine-readable lines at the end of the research. */
 export function parseResearch(text) {
-  const r = text.match(/EV_EBITA_RANGE:\W*low\s*=\s*([\d.]+)x?[\s,;]+high\s*=\s*([\d.]+)x?[\s,;]+median\s*=\s*([\d.]+)x?[\s,;]+basis\s*=\s*(own|peers)/i);
+  const r = text.match(/EV_EBITA_RANGE:\W*low\s*=\s*([\d.]+)x?[\s,;]+high\s*=\s*([\d.]+)x?[\s,;]+median\s*=\s*([\d.]+)x?/i);
   const o = text.match(/OUTSIDE_OWNERS:\W*([\d.]+)\s*%?/i);
-  const range = r ? { low: +r[1], high: +r[2], median: +r[3], basis: r[4].toLowerCase() } : null;
+  const range = r ? { low: +r[1], high: +r[2], median: +r[3], basis: 'own' } : null;
   return {
     range: range && range.median > 0 ? range : null,
     outside: o && +o[1] < 90 ? +o[1] / 100 : null,
@@ -148,9 +181,11 @@ const baselineText = (b, ccy) =>
   `so EBITA (operating profit before amortisation) ${b.ebita}M, a margin of ${(b.ebita / b.revenue * 100).toFixed(1)}%. ` +
   `Net debt ${b.net_debt}M. Shares ${b.shares.toFixed(1)}M.`;
 
-async function research(d, b, env, refresh, model) {
+const peerLine = peers => (peers.length ? `Comparable acquirers today (EV/EBITA, live): ${peers.map(p => `${p.symbol} ${p.multiple}x`).join(', ')}.\n` : '');
+
+async function research(d, b, peers, env, refresh, model) {
   const day = new Date().toISOString().slice(0, 10);
-  const key = `valuation-acquirer:v1:${model}:${d.symbol}:${day}`;
+  const key = `valuation-acquirer:v2:${model}:${d.symbol}:${day}`;
   const produce = async () => {
     const { text, sources, finishReason } = await gemini(env, {
       model, grounded: true, maxOutputTokens: 8192, temperature: 0.2, thinkingLevel: 'medium',
@@ -163,13 +198,13 @@ The figures below are resolved from the accounts. Do not restate or correct them
 ${yearLines(d, d.currency)}
 Last 12 months to ${b.as_of}: ${baselineText(b, d.currency)}
 Share price ${d.price} ${d.currency}, market value ${round(M(d.mktcap), 0)}M. EV/EBITA today: ${usable(b) ? b.ev_ebita + 'x' : 'not meaningful, profit is near zero'}.
-
+${peerLine(peers)}
 ## Research these, citing recent sources
 1. ORGANIC growth: how fast do the businesses already owned grow, without new purchases? Keep it apart from total growth.
 2. Purchases: how much has been spent per year lately, how much does management plan, and how is it funded?
 3. Price paid: what multiple of EBITA (or EBITDA, say which) does it pay for the businesses it buys?
 4. Profitability: the company's own adjusted profit measure and guidance. State what it leaves out (stock pay, transaction costs, earn-outs, capitalised software, depreciation) and how large that is. What EBITA margin could the group reach with stock pay and depreciation counted as costs?
-5. Multiple: what EV/EBITA has this company traded at over the last five years? If its own profit was too small for that to mean anything, use listed serial acquirers of a similar kind and size, and name them.
+5. Multiple: what EV/EBITA has this company traded at over the last five years? If its own profit was too small for that to mean anything, say so; do not use other companies' multiples instead.
 6. Outside owners: do managers or sellers keep stakes in the subsidiaries, and what part of the group's profit belongs to them?
 7. What would have to go wrong for the bear case, and right for the bull case?
 
@@ -177,15 +212,16 @@ Be concrete and quantitative. If a figure is unavailable, say so rather than sup
 LENGTH: at most 700 words in total. The reply is parsed, not read.
 
 FINALLY, end your reply with exactly these two lines:
-EV_EBITA_RANGE: low=<number> high=<number> median=<number> basis=<own or peers>
+EV_EBITA_RANGE: low=<number> high=<number> median=<number>
 OUTSIDE_OWNERS: <percent of group operating profit that belongs to outside owners, as a number>
 Write "unknown" after the colon for a line you cannot establish from the sources. Emit both lines even if everything above has to be cut short.`,
     });
     return { notes: text, sources, finishReason, ...parseResearch(text) };
   };
   const out = await cachedValue(key, TTL.AI_RESEARCH, refresh, produce);
-  // A reply without the range must not be kept for the day (see valuation_model.js).
-  return out.range ? out : cachedValue(key, TTL.AI_RESEARCH, true, produce);
+  // A reply without the range must not be kept for the day (see valuation_model.js),
+  // unless the peers supply it anyway.
+  return out.range || peers.length ? out : cachedValue(key, TTL.AI_RESEARCH, true, produce);
 }
 
 const NUM = { type: 'NUMBER' };
@@ -222,7 +258,7 @@ export function acquirerProblems(parsed) {
 async function assumptions(d, b, found, env, model) {
   const { range } = found, today = usable(b), om = b.ebita / b.revenue;
   const anchor = [
-    range && `Observed EV/EBITA over five years (${range.basis === 'own' ? 'this company' : 'comparable listed acquirers'}): low ${range.low}x, median ${range.median}x, high ${range.high}x.`,
+    range && `${range.basis === 'own' ? 'EV/EBITA of this company over five years' : 'EV/EBITA of comparable listed acquirers today, from live figures'}: low ${range.low}x, median ${range.median}x, high ${range.high}x.`,
     today ? `This company today: ${today}x.` : 'This company today: not meaningful, its profit is near zero.',
     !range && 'No range could be established, so today’s multiple is an UNVERIFIED anchor. Stay well below it.',
   ].filter(Boolean).join(' ');
@@ -254,6 +290,7 @@ Each year revenue grows by rev_growth, and acq_spend buys businesses at acq_mult
 - shr_chg is yearly dilution from stock pay (negative = buybacks). Do not include share issues that fund purchases.
 - Up to 5 exit multiples of EV/EBITA per scenario, weights summing to 1.0.
 - MULTIPLE CEILING (hard rule): the base case's weighted-average exit multiple must not exceed ${limits}. The bear case must be below the base case. The bull case may exceed the base${range ? ` but not ${range.high}x` : ''}.
+- Take multiples from the anchor above. If the notes quote other ones, the anchor wins.
 - Remember the size at exit: a larger company that finds fewer purchases at the old price deserves a lower multiple.
 - disc_rt: roughly 0.10 bear, 0.09 base, 0.09 bull; more for heavy debt or a very small company.
 - mos: roughly 0.30 bear, 0.20 base, 0.15 bull.
@@ -330,10 +367,14 @@ export function assessAcquirer(scenarios, b, range, price) {
 export async function generateAcquirer(d, inputs, env, { portfolioId, refresh, model, gate, onStage, timed, timing, t0 }) {
   const b = acquirerBasis(d), price = d.price;
   await gate;                       // a verified login, before any paid AI call
-  const found = await timed('research_ms', research(d, b, env, refresh, model));
+  const peers = usable(b) ? [] : await timed('peers_ms', livePeers(d));
+  const found = { ...await timed('research_ms', research(d, b, peers, env, refresh, model)) };
+  // Near-zero profit gave no meaningful multiple in the past either, so the
+  // company's "own" range is not used then.
+  if (!usable(b)) found.range = peerRange(peers);
   onStage('research', { sources: found.sources.length });
   if (!found.range && !usable(b)) {
-    throw new Error(`No EV/EBITA range could be established for ${d.symbol}, and its own profit is too small to give one. Refusing to model without an anchor for the exit multiple. Try again later.`);
+    throw new Error(`${d.symbol}'s own profit is too small to give a multiple, and live multiples were found for only ${peers.length} comparable companies. Refusing to model without an anchor for the exit multiple. Try again later.`);
   }
   b.outside_share = found.outside ?? 0;
 
@@ -349,7 +390,7 @@ export async function generateAcquirer(d, inputs, env, { portfolioId, refresh, m
     ...inputs.diagnostics,
     method: 'acquirer', per_scenario,
     blended_fv: round(blended), upside: round(blended / price - 1, 3),
-    ev_ebita_today: b.ev_ebita, ev_ebita_range: found.range, base_multiple_ceiling: round(ceiling, 1),
+    ev_ebita_today: b.ev_ebita, ev_ebita_range: found.range, ev_ebita_peers: peers, base_multiple_ceiling: round(ceiling, 1),
     research_finish_reason: found.finishReason || null, ai_model: model,
     rationales: Object.fromEntries(raw.map(s => [String(s.scenario).toLowerCase(), s.rationale || ''])),
     sources: found.sources, elapsed_ms: Date.now() - t0, timing, cache: statsSnapshot(),
