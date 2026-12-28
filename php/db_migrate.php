@@ -1,8 +1,25 @@
 <?php
 // ─── Schema migrations ───────────────────────────────────────────────────────
-// Idempotent — safe to call on every request. Fast after first run.
+// Idempotent, so safe to repeat. About 30 statements, which cost every API call ~100 ms, so
+// each container runs them on its first request and then at most once an hour (the hour is
+// what heals a database that was replaced underneath it, as sync.yml does).
+
+// Runs $migrate unless this container did so within the hour. A new deploy is a new container,
+// so a schema change still ships with the first request after it. The stamp is written only
+// when $migrate returns: a failed run is tried again.
+function migrate_hourly($name, $migrate) {
+    $stamp = sys_get_temp_dir() . "/tracker-$name-migrated";
+    clearstatcache(true, $stamp);
+    if (is_file($stamp) && filemtime($stamp) > time() - 3600) return;
+    $migrate();
+    @touch($stamp);
+}
 
 function run_migrations($pdo) {
+    migrate_hourly('schema', fn() => apply_migrations($pdo));
+}
+
+function apply_migrations($pdo) {
 
     // 1. portfolios table
     $pdo->exec("CREATE TABLE IF NOT EXISTS portfolios (

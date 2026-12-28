@@ -61,6 +61,12 @@ All endpoints return JSON. Every endpoint except `auth.php`, `account.php`, `int
 
 ## Cloudflare Worker (https://yf-proxy.labanos.workers.dev/)
 
+`?score_ticker=` and `?generate_valuation=` accept `&stream=1`: the answer is then one JSON
+object per line, `{stage: 'data' | 'research', data}` as each part lands and
+`{stage: 'done', status, data}` last, where `status` and `data` are what the plain request
+would have returned. The HTTP status is 200 once the login is accepted. `fetchStaged()` in
+`constants.js` reads it.
+
 | Query Param | Description |
 |---|---|
 | `?symbols=AAPL,NVDA,NOVO-B.CO` | Batch real-time prices |

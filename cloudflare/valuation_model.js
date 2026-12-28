@@ -417,13 +417,19 @@ const normalise = (arr, key) => {
  * the old code swallowed failures and the result was thirteen invented models
  * nobody could tell apart from real ones.
  */
-export async function generateValuation(symbol, env, { currentPrice = null, portfolioId = 0, refresh = false, model: requestedModel = null } = {}) {
+export async function generateValuation(symbol, env, { currentPrice = null, portfolioId = 0, refresh = false, model: requestedModel = null, gate = null, onStage = () => {} } = {}) {
   resetStats();
   const model = resolveModel(requestedModel);
   const t0 = Date.now();
   const today = new Date().toISOString().split('T')[0];
 
-  const inputs = await resolveValuationInputs(symbol, env, refresh);
+  // Where the time went, for diagnostics. research_ms covers the repeat pass
+  // when the first reply carried no P/E range.
+  const timing = {};
+  const timed = (name, p) => { const s = Date.now(); return p.finally(() => { timing[name] = Date.now() - s; }); };
+
+  const inputs = await timed('data_ms', resolveValuationInputs(symbol, env, refresh));
+  onStage('data', { company: inputs.company, years: inputs.history.map(r => r.fiscal_year) });
   const flags = [];
 
   // Price: prefer the live quote we just resolved over whatever the frontend
@@ -447,7 +453,11 @@ export async function generateValuation(symbol, env, { currentPrice = null, port
   }
   if (inputs.reconciliation.status === 'warn') flags.push('share_count_drift');
 
-  const { notes, sources, peRange, finishReason: researchFinish } = await research(inputs, env, refresh, model);
+  // The caller's go-ahead (a verified login) before any paid AI call.
+  await gate;
+  const { notes, sources, peRange, finishReason: researchFinish } =
+    await timed('research_ms', research(inputs, env, refresh, model));
+  onStage('research', { sources: sources.length });
 
   // ── No observed multiple range ────────────────────────────────────────────
   //
@@ -476,7 +486,7 @@ export async function generateValuation(symbol, env, { currentPrice = null, port
     flags.push('no_observed_pe_range');
   }
 
-  const parsed = await structure(inputs, notes, env, peRange, model);
+  const parsed = await timed('structure_ms', structure(inputs, notes, env, peRange, model));
 
   const y0 = inputs.actuals[inputs.actuals.length - 1];
 
@@ -627,6 +637,7 @@ export async function generateValuation(symbol, env, { currentPrice = null, port
       rationales: Object.fromEntries(scenarios.map(s => [s.scenario, s._rationale])),
       sources,
       elapsed_ms: Date.now() - t0,
+      timing,
       cache: statsSnapshot(),
     },
     actuals: inputs.actuals.map((r, i) => ({
