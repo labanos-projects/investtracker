@@ -501,6 +501,7 @@ function App() {
     const backLabel = tickerCtx.origin === 'screener'  ? 'Screener'
                     : tickerCtx.origin === 'watchlist' ? 'Watchlist'
                     : tickerCtx.origin === 'markets'   ? 'Markets'
+                    : tickerCtx.origin === 'value'     ? 'Value'
                     :                                    'Portfolio';
     return (
       <TickerPage
@@ -609,6 +610,8 @@ function App() {
             <span className="font-semibold text-[15px]">Screener</span>
           ) : view === 'markets' ? (
             <span className="font-semibold text-[15px]">Markets</span>
+          ) : view === 'value' ? (
+            <span className="font-semibold text-[15px]">Value 3.0</span>
           ) : (
             <span className="font-semibold text-[15px]">Watchlist</span>
           )}
@@ -632,7 +635,7 @@ function App() {
               Sign in
             </button>
           ) : null}
-          {user && view !== 'screener' && view !== 'markets' && (
+          {user && !['screener', 'value', 'markets'].includes(view) && (
           <button
             onClick={handleAddClick}
             title={view === 'watchlist' ? 'Add symbol to watchlist' : 'Add new holding'}
@@ -658,6 +661,7 @@ function App() {
           ['portfolio', 'Holdings'],
           ['watchlist', 'Watchlist'],
           ['screener',  'Screener'],
+          ['value',     'Value'],
           ['markets',   'Markets'],
         ].map(([v, label]) => (
           <button key={v} onClick={() => setView(v)}
@@ -723,6 +727,11 @@ function App() {
       {/* ── Screener view ── */}
       {view === 'screener' && (
         <ScreenerView user={user} onRequireLogin={requireLogin} onOpenTicker={openTicker} />
+      )}
+
+      {/* ── Value 3.0 overview ── */}
+      {view === 'value' && (
+        <ValueOverview portfolioId={portfolioId} onOpenTicker={openTicker} />
       )}
 
       {/* ── Markets view ── */}
