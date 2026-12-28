@@ -50,6 +50,9 @@ act like owners? Do they understand what drives value? Price, the sixth, is the 
   memory reads exactly like a researched one.
 - Sources are matched per question through Gemini's grounding supports. A question without
   one says so. Google's redirect links stop working, so the page's own address is stored.
+- Read on 2026-12-28 for GOOGL, JYSK, NOVO-B, V, QBTS, ZEAL and MLI: right company each time, 4 to
+  11 searches, 30 to 70 seconds. Weak spots: market sizes can be two years old, two runs can disagree
+  on a close call (GOOGL's market share: no, then partly), and some sources are secondary sites.
 - Question ids live in the Worker, the PHP file and the page; a test checks that they agree.
 - Try it without saving: `?value_questions=SYMBOL&dry=1` with a login. `diagnostics.notes` holds
   the research behind each answer.
