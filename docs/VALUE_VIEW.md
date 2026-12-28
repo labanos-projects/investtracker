@@ -47,6 +47,19 @@ test are ours. Peter approved the five buckets on 2026-12-28.
   sixth bucket, and one big deal (Broadcom) does not trigger it.
 - Interest paid is deducted, interest earned is not added. Share count is held flat.
 
+## Borderline companies
+
+When two buckets fit and the choice decides the verdict, the page shows both yields with what has to
+come true for each (`valueBelief()`), and the user picks the one that counts. The automatic bucket
+counts until then. Peter asked for this on 2026-12-28, over TSMC. `valueOtherBucket()`:
+
+- Cyclical on **one** sign only, but sales grew at least 10% a year → also the growth bucket. TSMC:
+  heavy capex and a 5% sales fall in 2023, 3.2% or 6.1%.
+- Growing, with a margin at least 20 points above its recent low → also cyclical. NVIDIA: 8.9% or 4.4%.
+
+Of 55 companies across all portfolios and the watchlist, those two and Lam Research qualify. If many do, the rule has
+become too loose: the point is to mark the few where the figures can't decide.
+
 ## Business and Management questions
 
 Low share of its market? Large and growing market? Clear competitive advantage? Do managers
