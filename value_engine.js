@@ -19,7 +19,7 @@ const VALUE_BUCKETS = {
   reinvesting: { label: 'Reinvesting',             why: 'Spends heavily on R&D or marketing while it grows, so today’s profit understates it. Uses growth three years ahead and a mature margin.' },
   compounder:  { label: 'Steady compounder',       why: 'Today’s margin is close to what the business earns. Uses growth three years ahead at that margin.' },
   cyclical:    { label: 'Asset-heavy or cyclical', why: 'One year says little here. Uses today’s sales at the average margin of recent years, with no growth counted.' },
-  bank:        { label: 'Bank or insurer',         why: 'Debt is the raw material, so margins and capex say nothing. Uses average earnings, book value and return on equity.' },
+  bank:        { label: 'Bank or insurer',         why: 'Debt is the raw material, so margins and capex say nothing. Uses average earnings, or the last 12 months when profit has risen every year, with book value and return on equity.' },
   early:       { label: 'Not earning yet',         why: 'There are no earnings to put a price on yet, so no price test is shown.' },
 };
 
@@ -72,6 +72,16 @@ function valueTraits(d) {
   };
 }
 
+/**
+ * A bank whose net profit rose in every fiscal year and again in the last twelve
+ * months (Nu Holdings: a loss in 2022, 3.9bn now). An average of those years
+ * describes a much smaller bank, so it is measured on the last twelve months.
+ */
+function valueRisingBank(d) {
+  const ni = [...d.years, d.ttm].map(p => valueNum(p.net_income));
+  return d.years.length >= 3 && ni.every((v, i) => v !== null && (i === 0 || v > ni[i - 1])) && d.ttm.net_income > 0;
+}
+
 /** The bucket the numbers point to. Order matters: the first match wins. */
 function valueBucket(d) {
   const t = valueTraits(d), ind = d.industry || '';
@@ -91,6 +101,7 @@ function valueBucket(d) {
 
 /** Starting points for the two sliders, in %, each with the reason shown under it. */
 function valueStart(d, bucket) {
+  if (bucket === 'bank') return { growth: 0, growthNote: 'none is counted until you set it', margin: 0, marginNote: '' };
   const t = valueTraits(d), r = v => Math.round(v * 200) / 2;   // to 0.5 %
   const cap = bucket === 'reinvesting' ? 0.30 : 0.15;
   const bought = valueAcquirer(d);          // growth that was paid for is not free
@@ -131,8 +142,10 @@ function valueView(d, bucket, { growth, margin }) {
     const ni = d.years.map(y => y.net_income).filter(v => valueNum(v) !== null);
     const avg = ni.length ? ni.reduce((a, b) => a + b, 0) / ni.length : null;
     out.clean = times(t.net_income);
-    out.power = times(avg);
-    out.earnYield = yieldOf(avg);
+    out.rising = valueRisingBank(d);
+    const power = out.rising ? t.net_income * Math.pow(1 + growth / 100, VALUE_YEARS) : avg;
+    out.power = times(power);
+    out.earnYield = yieldOf(power);
     out.roe = d.balance.equity > 0 && valueNum(t.net_income) !== null ? t.net_income / d.balance.equity : null;
     out.period = d.years.length ? [d.years[0].year, d.years[d.years.length - 1].year] : null;
   } else {
@@ -160,6 +173,8 @@ function valueWarnings(d, bucket, view) {
     w.push(`Capex is ${p(t.capex)} of revenue and more than twice depreciation. Depreciation will catch up, so today’s margin may not last.`);
   if (bucket === 'bank' && view.clean && view.power && view.power / view.clean > 1.4)
     w.push(`Earnings were much lower in the early years of the average. On the last 12 months alone the yield is ${(100 / view.clean).toFixed(1).replace('.', ',')}%.`);
+  if (bucket === 'bank' && view.rising)
+    w.push('Profit has risen every year, so the test uses the last 12 months instead of an average. Good years can hide loan losses that only show up later, above all when lending grows fast.');
   if (bucket !== 'bank' && valueAcquirer(d)) {
     const paid = Math.abs(d.ttm.net_interest || 0), own = valueOperating(d, d.ttm);
     w.push(`Buys other companies every year, so profit here is before amortisation (${p(d.ttm.amortisation / d.ttm.revenue)} of revenue), which is mostly the write-down of what it paid. Software built in-house can be part of it.`);

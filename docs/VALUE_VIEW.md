@@ -26,7 +26,7 @@ test are ours. Peter approved the five buckets on 2026-12-28.
 
 | Bucket | Rule | Earnings used |
 |---|---|---|
-| Bank or insurer | Yahoo industry | average net profit of the fiscal years Yahoo has (four) |
+| Bank or insurer | Yahoo industry | average net profit of the fiscal years Yahoo has (four); the last 12 months when profit rose every year |
 | Not earning yet | operating loss, unless reinvesting with a loss under 30% of revenue | none |
 | Reinvesting | R&D + marketing ≥ 15% of revenue, growth ≥ 10%, not a drug company | three years' growth, mature margin |
 | Asset-heavy or cyclical | a year with sales down 8%, margins that swing 20 points, or capex ≥ 20% with sales growth under 5% in the worst year | average margin, no growth |
@@ -36,6 +36,10 @@ test are ours. Peter approved the five buckets on 2026-12-28.
 - Growth is the slower of the average and the latest year, at most 30% (reinvesting) or 15%.
 - The mature margin is a mechanical guess, half the gross margin and at most 35%, used only
   when it is above today's margin. The slider is there because this is a judgement.
+- **A bank whose profit rose every year** (`valueRisingBank()`: every fiscal year and again in the
+  last 12 months, Nu Holdings) is measured on the last 12 months, with a growth slider that starts
+  at 0%. The average put Nu at 2.1%, on a profit a third of today's. The page warns that good years
+  can hide loan losses. Other banks keep the average and have no slider. Peter's OK, 2026-12-28.
 - **Serial acquirers** (`valueAcquirer()`: purchases of at least 5% of revenue in every year but
   one, amortisation at least 5% of revenue) are measured on operating profit before amortisation,
   and start with no growth, because past growth was bought. Counting both the write-down as profit
@@ -91,6 +95,6 @@ off; the first visit shows the open portfolio and the watchlists.
 
 ## Expected direction (2026-12-28)
 
-CHG negative (interest above operating profit) · CSU ~6.0% · GOOGL ~5.1% (on the line) · NET ~1.2% · V ~4.1% · MLI ~7.1% · JYSK ~8.1% · TSM and NVDA
+CHG negative (interest above operating profit) · CSU ~6.0% · GOOGL ~5.1% (on the line) · NET ~1.2% · V ~4.1% · MLI ~7.1% · JYSK ~8.1% · NU ~6.0% · TSM and NVDA
 cyclical and failing · QBTS no test. If everything passes, something is broken.
 
